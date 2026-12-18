@@ -15,6 +15,11 @@ Rust and [Slint](https://slint.dev).
 - Wide format support through the [`image`](https://crates.io/crates/image)
   crate: PNG, JPEG, GIF, WebP, BMP, TIFF, TGA, ICO, QOI, PNM, OpenEXR and
   Radiance HDR, plus SVG.
+- **Previous / next** buttons move through the images in the same folder,
+sorted by file name.
+- **Zoom in and zoom out** with the toolbar buttons, the mouse wheel or
+touchpad scroll, and pinch gestures. The **fit** button scales the picture
+to the window.
 - Automatic **EXIF orientation**, so phone photos are not sideways.
 - Starts without an argument: `nazra` opens an empty window.
 - **Desktop integration** (freedesktop.org): appears in the application menu

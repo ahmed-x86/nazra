@@ -2,7 +2,7 @@
 # (staged in %{stagedir}), so the RPM has the same layout as every other package.
 #
 #   rpmbuild -bb --define "_topdir $PWD/rpmbuild" \
-#            --define "pkgversion 0.3.0" --define "stagedir $PWD/stage" \
+#            --define "pkgversion 0.4.0" --define "stagedir $PWD/stage" \
 #            packaging/rpm/nazra.spec
 %global debug_package %{nil}
 %global app_id io.github.ahmed_x86.Nazra

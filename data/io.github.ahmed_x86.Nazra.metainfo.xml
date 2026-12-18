@@ -59,6 +59,11 @@
   <content_rating type="oars-1.1"/>
 
   <releases>
+    <release version="0.4.0" date="2026-12-18">
+      <description>
+        <p>Zoom in and zoom out with the toolbar buttons, the mouse wheel or touchpad, and pinch gestures. The fit button scales the picture to the window.</p>
+      </description>
+    </release>
     <release version="0.3.0" date="2026-12-18">
       <description>
         <p>Desktop integration: appears in the application menu and in the "Open With" list of file managers, with its own icon.</p>

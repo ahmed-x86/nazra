@@ -2,7 +2,7 @@
 # Build from source (for the AUR). The prebuilt pacman package published on the
 # GitHub release is made by .github/workflows/release.yml instead.
 pkgname=nazra
-pkgver=0.3.0
+pkgver=0.4.0
 pkgrel=1
 pkgdesc='Minimal image viewer for Linux, built with Rust and Slint'
 arch=('x86_64' 'aarch64')
