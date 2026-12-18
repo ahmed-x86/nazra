@@ -1,5 +1,7 @@
 [Desktop Entry]
-Version=1.5
+# 1.0: the entry only uses keys from the original specification, and older
+# desktop-file-validate releases (e.g. on Ubuntu 22.04) reject 1.5.
+Version=1.0
 Type=Application
 Name=Nazra
 Name[ar]=نظرة

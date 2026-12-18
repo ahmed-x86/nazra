@@ -177,17 +177,31 @@ jobs:
           - arch: arm64
             runner: ubuntu-22.04-arm
     steps:
-      - name: Install git
-        run: dnf install -y git
+      # git is needed by actions/checkout, so it is installed together with the
+      # build dependencies in a single dnf transaction: every extra dnf call
+      # re-downloads the Fedora repository metadata, which is the slow part on
+      # this job. Weak dependencies (docs, recommended extras) are not needed
+      # to build and are skipped, and parallel downloads speed up the many
+      # small packages.
+      - name: Install build dependencies
+        run: |
+          dnf install -y --setopt=install_weak_deps=False \
+            --setopt=max_parallel_downloads=10 \
+            git curl gcc gcc-c++ make pkgconf-pkg-config \
+            fontconfig-devel freetype-devel libxkbcommon-devel wayland-devel \
+            libX11-devel libxcb-devel mesa-libGL-devel rpm-build
 
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Install build dependencies
-        run: |
-          dnf install -y cargo rust gcc gcc-c++ make pkgconf-pkg-config \
-            fontconfig-devel freetype-devel libxkbcommon-devel wayland-devel \
-            libX11-devel libxcb-devel mesa-libGL-devel rpm-build
+      # rustup instead of the Fedora cargo/rust packages: the latter are a
+      # ~288 MiB download (rust-std-static alone is 176 MiB), the largest
+      # dependency of this job.
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
 
       - name: Build
         run: cargo build --profile dist --locked
