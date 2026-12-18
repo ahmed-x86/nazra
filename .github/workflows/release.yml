@@ -1,0 +1,362 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+  BIN_NAME: nazra
+
+jobs:
+  build-linux:
+    name: build (linux/ubuntu, ${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # The oldest available Ubuntu runners are used on purpose: a binary
+        # linked against an old glibc runs on newer distributions too.
+        include:
+          - arch: x86_64
+            deb: amd64
+            runner: ubuntu-22.04
+          - arch: arm64
+            deb: arm64
+            runner: ubuntu-22.04-arm
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config libfontconfig-dev libfreetype-dev libxkbcommon-dev \
+            libxkbcommon-x11-dev libwayland-dev libx11-dev libxcb1-dev \
+            libgl1-mesa-dev
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+
+      # --profile dist is the size-optimized profile from Cargo.toml:
+      # opt-level "z", fat LTO, one codegen unit, abort on panic and stripped
+      # symbols. It is much slower to build, but produces the smallest binary.
+      - name: Build
+        run: cargo build --profile dist --locked
+
+      - name: Package portable tarball
+        run: |
+          VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          NAME="${BIN_NAME}-${VERSION}-linux-${{ matrix.arch }}"
+          mkdir -p dist "dist/${NAME}"
+          cp "target/dist/${BIN_NAME}" "dist/${NAME}/"
+          cp README.md "dist/${NAME}/"
+          tar -C dist -czf "dist/${NAME}.tar.gz" "${NAME}"
+          rm -rf "dist/${NAME}"
+
+      - name: Package deb
+        run: |
+          VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          DPKG_ARCH="${{ matrix.deb }}"
+          mkdir -p pkg-deb/DEBIAN pkg-deb/usr/bin pkg-deb/usr/share/doc/nazra
+          install -m755 "target/dist/${BIN_NAME}" pkg-deb/usr/bin/
+          cp README.md pkg-deb/usr/share/doc/nazra/
+          SIZE=$(du -sk pkg-deb/usr | cut -f1)
+          cat > pkg-deb/DEBIAN/control <<EOF
+          Package: ${BIN_NAME}
+          Version: ${VERSION}
+          Section: graphics
+          Priority: optional
+          Architecture: ${DPKG_ARCH}
+          Installed-Size: ${SIZE}
+          Maintainer: ahmed-x86 <ahmdansmr7@gmail.com>
+          Depends: libc6, libfontconfig1, libfreetype6
+          Description: Minimal image viewer for Linux
+           Nazra shows an image in a small Slint interface.
+          EOF
+          dpkg-deb --root-owner-group --build pkg-deb "dist/${BIN_NAME}_${VERSION}_${DPKG_ARCH}.deb"
+          ls -l dist
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: nazra-linux-${{ matrix.arch }}
+          path: dist/*
+          if-no-files-found: error
+
+  build-arch:
+    name: build (archlinux)
+    runs-on: ubuntu-22.04
+    container: archlinux:base-devel
+    steps:
+      - name: Install build dependencies
+        run: |
+          pacman -Syu --noconfirm --needed \
+            git pkg-config fontconfig freetype2 libxkbcommon wayland libx11 \
+            libxcb mesa rust zstd
+
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build
+        run: cargo build --profile dist --locked
+
+      - name: Package (pacman)
+        run: |
+          VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          mkdir -p dist pkg/usr/bin pkg/usr/share/doc/nazra
+          install -m755 "target/dist/${BIN_NAME}" pkg/usr/bin/
+          cp README.md pkg/usr/share/doc/nazra/
+          SIZE=$(du -sb pkg/usr | cut -f1)
+          cat > pkg/.PKGINFO <<EOF
+          pkgname = ${BIN_NAME}
+          pkgbase = ${BIN_NAME}
+          pkgver = ${VERSION}-1
+          pkgdesc = Minimal image viewer for Linux, built with Rust and Slint
+          url = https://github.com/${GITHUB_REPOSITORY}
+          builddate = $(date +%s)
+          packager = GitHub Actions
+          size = ${SIZE}
+          arch = x86_64
+          depend = glibc
+          depend = gcc-libs
+          depend = fontconfig
+          depend = freetype2
+          EOF
+          (cd pkg && bsdtar -czf .MTREE --format=mtree \
+            --options='!all,use-set,type,uid,gid,mode,time,size,md5,sha256,link' \
+            .PKGINFO usr)
+          (cd pkg && tar --zstd -cf "../dist/${BIN_NAME}-${VERSION}-1-x86_64.pkg.tar.zst" \
+            .PKGINFO .MTREE usr)
+          ls -l dist
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: nazra-archlinux
+          path: dist/*.pkg.tar.zst
+          if-no-files-found: error
+
+  build-fedora:
+    name: build (fedora, ${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    container: fedora:latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-22.04
+          - arch: arm64
+            runner: ubuntu-22.04-arm
+    steps:
+      - name: Install git
+        run: dnf install -y git
+
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          dnf install -y cargo rust gcc gcc-c++ make pkgconf-pkg-config \
+            fontconfig-devel freetype-devel libxkbcommon-devel wayland-devel \
+            libX11-devel libxcb-devel mesa-libGL-devel rpm-build
+
+      - name: Build
+        run: cargo build --profile dist --locked
+
+      - name: Package (rpm)
+        run: |
+          VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          mkdir -p dist rpmbuild/SPECS rpmbuild/SOURCES rpmbuild/BUILD rpmbuild/RPMS
+          cp "target/dist/${BIN_NAME}" "rpmbuild/SOURCES/${BIN_NAME}"
+          cat > rpmbuild/SPECS/nazra.spec <<EOF
+          %global debug_package %{nil}
+          Name: ${BIN_NAME}
+          Version: ${VERSION}
+          Release: 1
+          Summary: Minimal image viewer for Linux
+          License: Unspecified
+          URL: https://github.com/${GITHUB_REPOSITORY}
+          Source0: ${BIN_NAME}
+          %description
+          Nazra shows an image in a small Slint interface.
+          %prep
+          %install
+          install -Dm755 %{_sourcedir}/${BIN_NAME} %{buildroot}%{_bindir}/${BIN_NAME}
+          %files
+          %{_bindir}/${BIN_NAME}
+          EOF
+          rpmbuild -bb --define "_topdir $PWD/rpmbuild" rpmbuild/SPECS/nazra.spec
+          cp rpmbuild/RPMS/*/*.rpm dist/
+          ls -l dist
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: nazra-fedora-${{ matrix.arch }}
+          path: dist/*.rpm
+          if-no-files-found: error
+
+  build-void:
+    name: build (void glibc, ${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    container: ghcr.io/void-linux/void-glibc-full:latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            varch: x86_64
+            runner: ubuntu-22.04
+          - arch: arm64
+            varch: aarch64
+            runner: ubuntu-22.04-arm
+    steps:
+      - name: Install git
+        run: |
+          xbps-install -Syu xbps
+          xbps-install -y git
+
+      - name: Install build dependencies
+        run: |
+          xbps-install -y \
+            base-devel rust cargo pkg-config fontconfig-devel freetype-devel \
+            libxkbcommon-devel wayland-devel libX11-devel libxcb-devel MesaLib-devel
+
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build
+        run: cargo build --profile dist --locked
+
+      - name: Package (xbps)
+        run: |
+          VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          mkdir -p dist pkg/usr/bin pkg/usr/share/doc/nazra
+          install -m755 "target/dist/${BIN_NAME}" pkg/usr/bin/
+          cp README.md pkg/usr/share/doc/nazra/
+          (cd pkg && xbps-create -A "${{ matrix.varch }}" -n "${BIN_NAME}-${VERSION}_1" \
+            -s "Minimal image viewer for Linux" \
+            -H "https://github.com/${GITHUB_REPOSITORY}" \
+            -D "fontconfig" -D "glibc" . \
+            && mv *.xbps ../dist/)
+          ls -l dist
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: nazra-void-glibc-${{ matrix.arch }}
+          path: dist/*.xbps
+          if-no-files-found: error
+
+  build-void-musl:
+    name: build (void musl, ${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            varch: x86_64-musl
+            runner: ubuntu-22.04
+          - arch: arm64
+            varch: aarch64-musl
+            runner: ubuntu-22.04-arm
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # The musl image cannot run the glibc-linked Node.js used by GitHub
+      # actions, so it is only used for the build and packaging.
+      - name: Build and package in Void musl container
+        run: |
+          mkdir -p dist
+          docker run --rm -v "$PWD":/src -w /src \
+            -e VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1) \
+            -e REPO="${GITHUB_REPOSITORY}" \
+            -e VARCH="${{ matrix.varch }}" \
+            ghcr.io/void-linux/void-musl-full:latest sh -c '
+              xbps-install -Syu xbps &&
+              xbps-install -y base-devel rust cargo pkg-config fontconfig-devel \
+                freetype-devel libxkbcommon-devel wayland-devel libX11-devel \
+                libxcb-devel MesaLib-devel &&
+              cargo build --profile dist --locked &&
+              mkdir -p pkg/usr/bin pkg/usr/share/doc/nazra &&
+              install -m755 target/dist/nazra pkg/usr/bin/ &&
+              cp README.md pkg/usr/share/doc/nazra/ &&
+              cd pkg &&
+              xbps-create -A "${VARCH}" -n "nazra-${VERSION}_1" \
+                -s "Minimal image viewer for Linux" \
+                -H "https://github.com/${REPO}" \
+                -D fontconfig -D musl . &&
+              mv *.xbps ../dist/
+            '
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: nazra-void-musl-${{ matrix.arch }}
+          path: dist/*.xbps
+          if-no-files-found: error
+
+  release:
+    name: Publish release
+    needs: [build-linux, build-arch, build-fedora, build-void, build-void-musl]
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Download artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Write download table
+        run: |
+          {
+            echo "| Name | Format | Arch | Size | SHA256 |"
+            echo "| --- | --- | --- | --- | --- |"
+            for path in $(ls -1 dist | sort); do
+              case "$path" in
+                *aarch64*|*arm64*) arch="arm64" ;;
+                *x86_64*|*amd64*) arch="x86_64" ;;
+                *) arch="-" ;;
+              esac
+              case "$path" in
+                *.pkg.tar.zst) format="pkg.tar.zst" ;;
+                *.deb) format="deb" ;;
+                *.rpm) format="rpm" ;;
+                *.xbps) format="xbps" ;;
+                *.tar.gz) format="tar.gz" ;;
+                *) format="-" ;;
+              esac
+              size=$(du -h "dist/$path" | cut -f1)
+              sha=$(sha256sum "dist/$path" | cut -d' ' -f1)
+              url="https://github.com/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}/${path}"
+              echo "| $path | $format | $arch | [${size} ⬇](${url}) | \`$sha\` |"
+            done
+          } > release.md
+          cat release.md
+
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "${GITHUB_REF_NAME}" -R "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
+            gh release upload "${GITHUB_REF_NAME}" dist/* -R "${GITHUB_REPOSITORY}" --clobber
+            gh release edit "${GITHUB_REF_NAME}" -R "${GITHUB_REPOSITORY}" --notes-file release.md
+          else
+            gh release create "${GITHUB_REF_NAME}" dist/* \
+              -R "${GITHUB_REPOSITORY}" \
+              --title "${GITHUB_REF_NAME}" --notes-file release.md
+          fi

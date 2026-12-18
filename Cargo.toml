@@ -1,0 +1,21 @@
+[package]
+name = "nazra"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+slint = "1.8"
+image = "0.25"   # تفعيل صيغ إضافية: bmp, gif, webp, tiff ...
+
+[build-dependencies]
+slint-build = "1.8"
+
+# Size-optimized profile used for the released binaries.
+# Build with: cargo build --profile dist
+[profile.dist]
+inherits = "release"
+opt-level = "z"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = "symbols"

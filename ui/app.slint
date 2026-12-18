@@ -1,0 +1,144 @@
+// زر شريط علوي (شكل فقط)
+component MenuItem inherits Rectangle {
+    in property <string> label;
+    in property <bool> arrow;
+    width: row.preferred-width;
+    border-radius: 3px;
+    background: touch.has-hover ? #ffffffb0 : transparent;
+    row := HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 8px;
+        Text { text: root.label; color: #1e395b; font-size: 13px; vertical-alignment: center; }
+        if root.arrow: Text { text: "▾"; color: #1e395b; vertical-alignment: center; }
+    }
+    touch := TouchArea { }
+}
+
+// زر سفلي دائري بأيقونة مرسومة (شكل فقط)
+component Btn inherits Rectangle {
+    in property <string> icon;
+    in property <color> ink: #14508c;
+    in property <length> size: 34px;
+    in property <bool> primary;
+    width: size;
+    Rectangle {
+        y: (parent.height - self.height) / 2;
+        width: root.size;
+        height: root.size;
+        border-radius: self.height / 2;
+        border-width: root.primary ? 2px : 1px;
+        border-color: root.primary ? #d8f0ff : #3a7fb8;
+        background: root.primary
+            ? @linear-gradient(180deg, #8fd0ff 0%, #2a86d8 50%, #0b4f9c 51%, #35a8f0 100%)
+            : touch.has-hover
+                ? @linear-gradient(180deg, #ffffff 0%, #bfe6ff 100%)
+                : @linear-gradient(180deg, #e3f4ff 0%, #9fd0f2 50%, #7fbcea 51%, #b5e0fb 100%);
+        Path {
+            width: 18px;
+            height: 18px;
+            viewbox-width: 24;
+            viewbox-height: 24;
+            commands: root.icon;
+            stroke: root.primary ? white : root.ink;
+            stroke-width: 2px;
+            fill: transparent;
+        }
+        touch := TouchArea { }
+    }
+}
+
+component Separator inherits Rectangle {
+    width: 1px;
+    Rectangle { y: 14px; height: parent.height - 28px; background: #3a7fb8; }
+}
+
+export component MainWindow inherits Window {
+    in property <image> picture;
+    in property <string> file-name;
+
+    title: file-name + " - Nazra";
+    preferred-width: 640px;
+    preferred-height: 520px;
+    min-width: 440px;
+    min-height: 320px;
+    background: #b9ddf7;
+
+    VerticalLayout {
+        padding-left: 7px;
+        padding-right: 7px;
+        padding-top: 4px;
+
+        // الشريط العلوي
+        Rectangle {
+            height: 30px;
+            background: @linear-gradient(180deg, #fdfeff 0%, #e8f0fa 50%, #dbe6f4 51%, #e6eef9 100%);
+            HorizontalLayout {
+                padding: 3px;
+                alignment: start;
+                MenuItem { label: "File"; arrow: true; }
+                MenuItem { label: "Print"; arrow: true; }
+                MenuItem { label: "E-mail"; }
+                MenuItem { label: "Burn"; arrow: true; }
+                MenuItem { label: "Open"; arrow: true; }
+            }
+            Rectangle {
+                x: parent.width - 27px;
+                width: 20px;
+                height: 20px;
+                border-radius: 10px;
+                background: @linear-gradient(180deg, #6f9fe8, #1c4fb0);
+                Text { text: "?"; color: white; font-weight: 700; }
+            }
+        }
+
+        // مساحة الصورة
+        Rectangle {
+            vertical-stretch: 1;
+            background: #f3f7fc;
+            clip: true;
+            Image {
+                x: 24px;
+                width: parent.width - 48px;
+                height: parent.height;
+                source: root.picture;
+                image-fit: contain;
+            }
+        }
+
+        // شريط التحكم
+        Rectangle {
+            height: 60px;
+            Rectangle {
+                width: 410px;
+                height: 40px;
+                border-radius: 20px;
+                border-width: 1px;
+                border-color: #5a9fd4;
+                background: @linear-gradient(180deg, #cdeaff80, #5fb0ea80);
+            }
+            HorizontalLayout {
+                alignment: center;
+                spacing: 8px;
+                // تكبير
+                Btn { icon: "M 10 3 A 7 7 0 1 1 9.9 3 M 15 15 L 22 22 M 7 10 L 13 10 M 10 7 L 10 13"; }
+                // ملاءمة
+                Btn { icon: "M 3 8 L 3 3 L 8 3 M 16 3 L 21 3 L 21 8 M 21 16 L 21 21 L 16 21 M 8 21 L 3 21 L 3 16"; }
+                Separator { }
+                // السابق
+                Btn { icon: "M 6 5 L 6 19 M 19 5 L 9 12 L 19 19 Z"; }
+                // عرض الشرائح
+                Btn { primary: true; size: 46px; icon: "M 7 4 L 20 12 L 7 20 Z"; }
+                // التالي
+                Btn { icon: "M 18 5 L 18 19 M 5 5 L 15 12 L 5 19 Z"; }
+                Separator { }
+                // تدوير
+                Btn { icon: "M 5 12 A 7 7 0 1 0 12 5 L 8 5 M 11 2 L 8 5 L 11 8"; }
+                Btn { icon: "M 19 12 A 7 7 0 1 1 12 5 L 16 5 M 13 2 L 16 5 L 13 8"; }
+                Separator { }
+                // حذف
+                Btn { ink: #c42b1c; icon: "M 5 5 L 19 19 M 19 5 L 5 19"; }
+            }
+        }
+    }
+}
