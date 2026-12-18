@@ -1,0 +1,50 @@
+.TH NAZRA 1 "December 2026" "nazra 0.3.0" "User Commands"
+.SH NAME
+nazra \- minimal image viewer
+.SH SYNOPSIS
+.B nazra
+[\fIFILE\fR | \fIfile://URI\fR]
+.br
+.B nazra
+.RB [ \-h | \-\-help ]
+.RB [ \-V | \-\-version ]
+.SH DESCRIPTION
+.B nazra
+(Arabic for "a glance") shows one image in a small window.
+The image format is detected from the file contents, not from the file name
+extension, and the EXIF orientation is applied.
+Started without an argument it opens an empty window.
+.PP
+Supported formats: PNG, JPEG, GIF, WebP, BMP, TIFF, TGA, ICO, QOI, PNM,
+OpenEXR, Radiance HDR and SVG.
+.SH OPTIONS
+.TP
+.BR \-h ", " \-\-help
+Print a short usage message and exit.
+.TP
+.BR \-V ", " \-\-version
+Print the version and exit.
+.SH DESKTOP INTEGRATION
+The package installs a desktop entry, so Nazra appears in the application menu
+and in the "Open With" list of every file manager that follows the
+freedesktop.org Desktop Entry and Shared MIME-info specifications.
+To make it the default viewer for a type:
+.PP
+.RS
+xdg-mime default io.github.ahmed_x86.Nazra.desktop image/png
+.RE
+.SH EXIT STATUS
+.TP
+.B 0
+Success.
+.TP
+.B 1
+The image could not be opened.
+.TP
+.B 2
+Invalid command line.
+.SH SEE ALSO
+.BR xdg-mime (1),
+.BR xdg-open (1)
+.SH BUGS
+https://github.com/ahmed-x86/nazra/issues

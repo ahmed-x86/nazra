@@ -1,0 +1,23 @@
+[Desktop Entry]
+Version=1.5
+Type=Application
+Name=Nazra
+Name[ar]=نظرة
+GenericName=Image Viewer
+GenericName[ar]=عارض الصور
+Comment=A minimal image viewer with a classic photo-viewer look
+Comment[ar]=عارض صور بسيط بشكل كلاسيكي
+Keywords=image;picture;photo;viewer;png;jpg;jpeg;gif;webp;svg;
+Keywords[ar]=صورة;صور;عارض;معاينة;
+# %f: one local file. When several files are selected the file manager starts
+# one Nazra window per file. The program also accepts file:// URIs.
+Exec=nazra %f
+TryExec=nazra
+Icon=io.github.ahmed_x86.Nazra
+Terminal=false
+StartupNotify=false
+StartupWMClass=io.github.ahmed_x86.Nazra
+Categories=Graphics;2DGraphics;RasterGraphics;Viewer;
+# Every format Nazra can really open. This is what puts "Open With > Nazra"
+# in the right-click menu of any Freedesktop-compliant file manager.
+MimeType=image/png;image/apng;image/jpeg;image/pjpeg;image/gif;image/webp;image/bmp;image/x-bmp;image/x-ms-bmp;image/tiff;image/x-tga;image/x-targa;image/vnd.microsoft.icon;image/x-icon;image/x-qoi;image/qoi;image/svg+xml;image/x-portable-pixmap;image/x-portable-graymap;image/x-portable-bitmap;image/x-portable-anymap;image/x-exr;image/vnd.radiance;

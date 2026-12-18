@@ -1,5 +1,7 @@
 use std::{
     env,
+    ffi::OsString,
+    os::unix::ffi::OsStringExt,
     path::{Path, PathBuf},
     process,
 };
@@ -8,6 +10,61 @@ use image::{DynamicImage, ImageDecoder, ImageReader};
 use slint::SharedPixelBuffer;
 
 slint::include_modules!();
+
+/// Must match the desktop entry file name (`<APP_ID>.desktop`). Wayland
+/// compositors and X11 window managers use it to pair the window with its
+/// launcher, which is how the taskbar and dock find the icon.
+const APP_ID: &str = "io.github.ahmed_x86.Nazra";
+
+const USAGE: &str = "\
+Usage: nazra [FILE | file://URI]
+
+Options:
+  -h, --help       Print this help and exit
+  -V, --version    Print the version and exit";
+
+/// Turn the argument given by a file manager into a path. Launchers that
+/// follow the Desktop Entry spec pass either a plain path (`%f`) or a
+/// `file://` URI (`%u`), and URIs are percent-encoded.
+fn path_from_arg(arg: OsString) -> PathBuf {
+    let Some(text) = arg.to_str() else {
+        return PathBuf::from(arg);
+    };
+    let Some(rest) = text
+        .get(..7)
+        .filter(|scheme| scheme.eq_ignore_ascii_case("file://"))
+        .map(|_| &text[7..])
+    else {
+        return PathBuf::from(arg);
+    };
+    // `file://localhost/path` and `file:///path` both mean a local file.
+    let rest = match rest.get(..9) {
+        Some(host) if host.eq_ignore_ascii_case("localhost") => &rest[9..],
+        _ => rest,
+    };
+    PathBuf::from(OsString::from_vec(percent_decode(rest)))
+}
+
+fn percent_decode(input: &str) -> Vec<u8> {
+    let bytes = input.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            let decoded = std::str::from_utf8(&bytes[i + 1..i + 3])
+                .ok()
+                .and_then(|hex| u8::from_str_radix(hex, 16).ok());
+            if let Some(byte) = decoded {
+                out.push(byte);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    out
+}
 
 fn load_image(path: &Path) -> Result<slint::Image, Box<dyn std::error::Error>> {
     let bytes = std::fs::read(path)?;
@@ -39,8 +96,34 @@ fn load_image(path: &Path) -> Result<slint::Image, Box<dyn std::error::Error>> {
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let path = env::args_os().nth(1).map(PathBuf::from);
+    let mut path = None;
+    let mut only_files = false;
+    for arg in env::args_os().skip(1) {
+        match arg.to_str() {
+            Some("-h" | "--help") if !only_files => {
+                println!("{USAGE}");
+                return Ok(());
+            }
+            Some("-V" | "--version") if !only_files => {
+                println!("nazra {}", env!("CARGO_PKG_VERSION"));
+                return Ok(());
+            }
+            Some("--") if !only_files => only_files = true,
+            Some(flag) if flag.starts_with('-') && flag.len() > 1 && !only_files => {
+                eprintln!("nazra: unknown option '{flag}'\n{USAGE}");
+                process::exit(2);
+            }
+            _ if path.is_none() => path = Some(path_from_arg(arg)),
+            // A launcher that passes several files starts one window per
+            // file (`%f`), so only the first one is opened here.
+            _ => eprintln!("nazra: ignoring extra file {}", arg.to_string_lossy()),
+        }
+    }
+
     let window = MainWindow::new()?;
+    // Needs the platform that `MainWindow::new()` just initialised, and has
+    // to run before the window is shown.
+    slint::set_xdg_app_id(APP_ID)?;
 
     if let Some(path) = path {
         match load_image(&path) {

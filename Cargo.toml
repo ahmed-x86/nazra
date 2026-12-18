@@ -1,7 +1,12 @@
 [package]
 name = "nazra"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
+description = "Minimal image viewer for Linux, built with Rust and Slint"
+license = "MIT"
+repository = "https://github.com/ahmed-x86/nazra"
+homepage = "https://github.com/ahmed-x86/nazra"
+authors = ["ahmed-x86 <ahmdansmr7@gmail.com>"]
 
 [dependencies]
 slint = "1.8"

@@ -39,7 +39,12 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             pkg-config libfontconfig-dev libfreetype-dev libxkbcommon-dev \
             libxkbcommon-x11-dev libwayland-dev libx11-dev libxcb1-dev \
-            libgl1-mesa-dev
+            libgl1-mesa-dev desktop-file-utils appstream
+
+      # Fails the release if the desktop entry or the AppStream file is invalid.
+      - name: Validate desktop integration files
+        if: matrix.arch == 'x86_64'
+        run: make check
 
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
@@ -59,7 +64,9 @@ jobs:
           NAME="${BIN_NAME}-${VERSION}-linux-${{ matrix.arch }}"
           mkdir -p dist "dist/${NAME}"
           cp "target/dist/${BIN_NAME}" "dist/${NAME}/"
-          cp README.md "dist/${NAME}/"
+          # Makefile + data/ let the tarball install itself with desktop
+          # integration:  sudo make install PREFIX=/usr BIN=./nazra
+          cp -r Makefile data LICENSE README.md "dist/${NAME}/"
           tar -C dist -czf "dist/${NAME}.tar.gz" "${NAME}"
           rm -rf "dist/${NAME}"
 
@@ -67,9 +74,14 @@ jobs:
         run: |
           VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
           DPKG_ARCH="${{ matrix.deb }}"
-          mkdir -p pkg-deb/DEBIAN pkg-deb/usr/bin pkg-deb/usr/share/doc/nazra
-          install -m755 "target/dist/${BIN_NAME}" pkg-deb/usr/bin/
-          cp README.md pkg-deb/usr/share/doc/nazra/
+          mkdir -p pkg-deb/DEBIAN
+          make install DESTDIR="$PWD/pkg-deb" PREFIX=/usr BIN="target/dist/${BIN_NAME}"
+          # Debian policy: man pages are gzipped and the license is the
+          # "copyright" file in the doc directory.
+          gzip -9n pkg-deb/usr/share/man/man1/nazra.1
+          install -Dm644 LICENSE pkg-deb/usr/share/doc/nazra/copyright
+          rm -rf pkg-deb/usr/share/licenses
+          (cd pkg-deb && find usr -type f -exec md5sum {} + > DEBIAN/md5sums)
           SIZE=$(du -sk pkg-deb/usr | cut -f1)
           cat > pkg-deb/DEBIAN/control <<EOF
           Package: ${BIN_NAME}
@@ -80,8 +92,12 @@ jobs:
           Installed-Size: ${SIZE}
           Maintainer: ahmed-x86 <ahmdansmr7@gmail.com>
           Depends: libc6, libfontconfig1, libfreetype6
+          Recommends: shared-mime-info, hicolor-icon-theme
+          Homepage: https://github.com/${GITHUB_REPOSITORY}
           Description: Minimal image viewer for Linux
-           Nazra shows an image in a small Slint interface.
+           Nazra (Arabic for "a glance") is a minimal image viewer with a
+           classic photo-viewer look. It shows up in the application menu and
+           in the "Open With" list of file managers.
           EOF
           dpkg-deb --root-owner-group --build pkg-deb "dist/${BIN_NAME}_${VERSION}_${DPKG_ARCH}.deb"
           ls -l dist
@@ -113,9 +129,8 @@ jobs:
       - name: Package (pacman)
         run: |
           VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
-          mkdir -p dist pkg/usr/bin pkg/usr/share/doc/nazra
-          install -m755 "target/dist/${BIN_NAME}" pkg/usr/bin/
-          cp README.md pkg/usr/share/doc/nazra/
+          mkdir -p dist pkg
+          make install DESTDIR="$PWD/pkg" PREFIX=/usr BIN="target/dist/${BIN_NAME}"
           SIZE=$(du -sb pkg/usr | cut -f1)
           cat > pkg/.PKGINFO <<EOF
           pkgname = ${BIN_NAME}
@@ -131,6 +146,9 @@ jobs:
           depend = gcc-libs
           depend = fontconfig
           depend = freetype2
+          depend = hicolor-icon-theme
+          depend = shared-mime-info
+          license = MIT
           EOF
           (cd pkg && bsdtar -czf .MTREE --format=mtree \
             --options='!all,use-set,type,uid,gid,mode,time,size,md5,sha256,link' \
@@ -177,26 +195,11 @@ jobs:
       - name: Package (rpm)
         run: |
           VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
-          mkdir -p dist rpmbuild/SPECS rpmbuild/SOURCES rpmbuild/BUILD rpmbuild/RPMS
-          cp "target/dist/${BIN_NAME}" "rpmbuild/SOURCES/${BIN_NAME}"
-          cat > rpmbuild/SPECS/nazra.spec <<EOF
-          %global debug_package %{nil}
-          Name: ${BIN_NAME}
-          Version: ${VERSION}
-          Release: 1
-          Summary: Minimal image viewer for Linux
-          License: Unspecified
-          URL: https://github.com/${GITHUB_REPOSITORY}
-          Source0: ${BIN_NAME}
-          %description
-          Nazra shows an image in a small Slint interface.
-          %prep
-          %install
-          install -Dm755 %{_sourcedir}/${BIN_NAME} %{buildroot}%{_bindir}/${BIN_NAME}
-          %files
-          %{_bindir}/${BIN_NAME}
-          EOF
-          rpmbuild -bb --define "_topdir $PWD/rpmbuild" rpmbuild/SPECS/nazra.spec
+          mkdir -p dist rpmbuild/BUILD rpmbuild/RPMS stage
+          make install DESTDIR="$PWD/stage" PREFIX=/usr BIN="target/dist/${BIN_NAME}"
+          rpmbuild -bb --define "_topdir $PWD/rpmbuild" \
+            --define "pkgversion ${VERSION}" --define "stagedir $PWD/stage" \
+            packaging/rpm/nazra.spec
           cp rpmbuild/RPMS/*/*.rpm dist/
           ls -l dist
 
@@ -242,13 +245,13 @@ jobs:
       - name: Package (xbps)
         run: |
           VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
-          mkdir -p dist pkg/usr/bin pkg/usr/share/doc/nazra
-          install -m755 "target/dist/${BIN_NAME}" pkg/usr/bin/
-          cp README.md pkg/usr/share/doc/nazra/
+          mkdir -p dist pkg
+          make install DESTDIR="$PWD/pkg" PREFIX=/usr BIN="target/dist/${BIN_NAME}"
           (cd pkg && xbps-create -A "${{ matrix.varch }}" -n "${BIN_NAME}-${VERSION}_1" \
             -s "Minimal image viewer for Linux" \
             -H "https://github.com/${GITHUB_REPOSITORY}" \
-            -D "fontconfig" -D "glibc" . \
+            -l MIT \
+            -D "fontconfig" -D "glibc" -D "hicolor-icon-theme" -D "shared-mime-info" . \
             && mv *.xbps ../dist/)
           ls -l dist
 
@@ -291,14 +294,13 @@ jobs:
                 freetype-devel libxkbcommon-devel wayland-devel libX11-devel \
                 libxcb-devel MesaLib-devel &&
               cargo build --profile dist --locked &&
-              mkdir -p pkg/usr/bin pkg/usr/share/doc/nazra &&
-              install -m755 target/dist/nazra pkg/usr/bin/ &&
-              cp README.md pkg/usr/share/doc/nazra/ &&
+              make install DESTDIR=/src/pkg PREFIX=/usr BIN=target/dist/nazra &&
               cd pkg &&
               xbps-create -A "${VARCH}" -n "nazra-${VERSION}_1" \
                 -s "Minimal image viewer for Linux" \
                 -H "https://github.com/${REPO}" \
-                -D fontconfig -D musl . &&
+                -l MIT \
+                -D fontconfig -D musl -D hicolor-icon-theme -D shared-mime-info . &&
               mv *.xbps ../dist/
             '
 

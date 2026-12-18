@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.ahmed_x86.Nazra</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+
+  <name>Nazra</name>
+  <name xml:lang="ar">نظرة</name>
+  <summary>A minimal image viewer with a classic photo-viewer look</summary>
+  <summary xml:lang="ar">عارض صور بسيط بشكل كلاسيكي</summary>
+
+  <developer id="io.github.ahmed-x86">
+    <name>ahmed-x86</name>
+  </developer>
+
+  <description>
+    <p>
+      Nazra (Arabic for "a glance") opens an image quickly in a small window.
+      It reads the format from the file contents, not the extension, and applies
+      the EXIF orientation so phone photos are not sideways.
+    </p>
+    <p xml:lang="ar">
+      «نظرة» عارض صور خفيف يفتح الصورة بسرعة في نافذة صغيرة. يتعرّف على الصيغة
+      من محتوى الملف لا من امتداده، ويطبّق اتجاه EXIF حتى لا تظهر صور الهاتف مقلوبة.
+    </p>
+    <p>Supported formats: PNG, JPEG, GIF, WebP, BMP, TIFF, TGA, ICO, QOI, PNM, OpenEXR, Radiance HDR and SVG.</p>
+  </description>
+
+  <launchable type="desktop-id">io.github.ahmed_x86.Nazra.desktop</launchable>
+  <url type="homepage">https://github.com/ahmed-x86/nazra</url>
+  <url type="bugtracker">https://github.com/ahmed-x86/nazra/issues</url>
+  <icon type="stock">io.github.ahmed_x86.Nazra</icon>
+
+  <provides>
+    <binary>nazra</binary>
+    <mediatype>image/png</mediatype>
+    <mediatype>image/jpeg</mediatype>
+    <mediatype>image/gif</mediatype>
+    <mediatype>image/webp</mediatype>
+    <mediatype>image/bmp</mediatype>
+    <mediatype>image/tiff</mediatype>
+    <mediatype>image/x-tga</mediatype>
+    <mediatype>image/vnd.microsoft.icon</mediatype>
+    <mediatype>image/x-qoi</mediatype>
+    <mediatype>image/svg+xml</mediatype>
+  </provides>
+
+  <categories>
+    <category>Graphics</category>
+    <category>Viewer</category>
+  </categories>
+
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+    <control>touch</control>
+  </supports>
+
+  <content_rating type="oars-1.1"/>
+
+  <releases>
+    <release version="0.3.0" date="2026-12-18">
+      <description>
+        <p>Desktop integration: appears in the application menu and in the "Open With" list of file managers, with its own icon.</p>
+      </description>
+    </release>
+  </releases>
+</component>
