@@ -16,10 +16,16 @@ Rust and [Slint](https://slint.dev).
   crate: PNG, JPEG, GIF, WebP, BMP, TIFF, TGA, ICO, QOI, PNM, OpenEXR and
   Radiance HDR, plus SVG.
 - **Previous / next** buttons move through the images in the same folder,
-sorted by file name.
-- **Zoom in and zoom out** with the toolbar buttons, the mouse wheel or
-touchpad scroll, and pinch gestures. The **fit** button scales the picture
-to the window.
+  sorted by file name. The keyboard works too: `←` / `→`, `A` / `D`, or the
+  vim motions `H` / `L` (and `K` / `J`).
+- **Fast opening and browsing.** Large pictures appear from a small cached
+  preview while the full image is still being decoded, and the previous and
+  next pictures are preloaded in RAM. See [Cache](#cache).
+- **Zoom** like the Windows 7 photo viewer: the magnifier button opens a
+  vertical zoom slider. The mouse wheel or touchpad scroll and pinch gestures
+  zoom too, and the **fit** button scales the picture to the window.
+- The red **×** button moves the current picture to the trash right away (no
+  confirmation) and shows the next one.
 - Automatic **EXIF orientation**, so phone photos are not sideways.
 - Starts without an argument: `nazra` opens an empty window.
 - **Desktop integration** (freedesktop.org): appears in the application menu
@@ -45,6 +51,30 @@ nazra
 
 `file://` URIs work too, and `nazra --help` / `nazra --version` do what you
 expect.
+
+## Keyboard
+
+| Keys | Action |
+| --- | --- |
+| `←`, `A`, `H`, `K` | Previous image |
+| `→`, `D`, `L`, `J` | Next image |
+| `Esc` | Close the zoom slider |
+
+## Cache
+
+Nazra writes a downscaled preview (at most 1920 px on the long side) of every
+large picture to `$XDG_CACHE_HOME/nazra/previews` (`~/.cache/nazra/previews`)
+the first time it opens it. Opening the same picture again shows that preview
+straight away, then swaps in the full image. A preview is tied to the file's
+path, size and modification time, so an edited picture never shows an old
+preview. The cache is trimmed to 256 MiB, and it is always safe to delete.
+
+The first time a large picture is opened there is no preview yet, so it still
+has to be decoded once; the window itself no longer waits for that.
+
+The previous and next pictures are also decoded in the background and kept in
+RAM, up to a budget of 384 MiB for full-size pictures. Beyond that only their
+previews stay in RAM.
 
 ## Desktop integration
 
@@ -135,13 +165,19 @@ The `dist` profile uses `opt-level = "z"`, fat LTO, a single codegen unit,
 ## Project layout
 
 ```
-src/main.rs   Image loading and window setup
-ui/app.slint  The Slint user interface
+src/main.rs       Window setup, navigation, trash
+src/loader.rs     Background loading and the RAM cache
+src/decode.rs     Decoding and preview generation
+src/diskcache.rs  Preview cache on disk
+src/folder.rs     Cached folder listing
+ui/app.slint      The Slint user interface
 build.rs      Compiles the Slint UI at build time
 data/         Desktop entry, AppStream metadata, icons and man page
 packaging/    RPM spec and PKGBUILD (the other formats are built by the workflow)
 Makefile      Installs everything in the freedesktop.org layout
 ```
+
+See [CHANGELOG.md](CHANGELOG.md) for the release history.
 
 `make install` is the single source of truth for the file layout: every
 package in the release workflow is produced from it. `make check` validates

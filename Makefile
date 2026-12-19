@@ -44,6 +44,7 @@ install:
 	done
 	install -Dm644 LICENSE "$(DESTDIR)$(DATADIR)/licenses/nazra/LICENSE"
 	install -Dm644 README.md "$(DESTDIR)$(DATADIR)/doc/nazra/README.md"
+	install -Dm644 CHANGELOG.md "$(DESTDIR)$(DATADIR)/doc/nazra/CHANGELOG.md"
 	@if [ -z "$(DESTDIR)" ]; then \
 	  echo "Refreshing desktop, MIME and icon caches..."; \
 	  update-desktop-database -q "$(DATADIR)/applications" 2>/dev/null || true; \

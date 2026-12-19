@@ -5,13 +5,17 @@ use std::{
     os::unix::ffi::OsStringExt,
     path::{Path, PathBuf},
     process,
-    rc::Rc,
+    sync::Arc,
 };
 
-use image::{DynamicImage, ImageDecoder, ImageReader};
-use slint::SharedPixelBuffer;
-
+mod decode;
+mod diskcache;
+mod folder;
+mod loader;
 mod webhooks;
+
+use folder::Folder;
+use loader::{Loader, Payload, Shot};
 use webhooks::Webhooks;
 
 slint::include_modules!();
@@ -71,120 +75,216 @@ fn percent_decode(input: &str) -> Vec<u8> {
     out
 }
 
-/// File name extensions of the formats `load_image` can open, in lower case.
-const IMAGE_EXTENSIONS: &[&str] = &[
-    "png", "apng", "jpg", "jpeg", "jpe", "gif", "webp", "bmp", "tif", "tiff", "tga", "ico",
-    "qoi", "svg", "pnm", "pbm", "pgm", "ppm", "pam", "exr", "hdr",
-];
-
-fn has_image_extension(path: &Path) -> bool {
-    path.extension()
-        .and_then(|ext| ext.to_str())
-        .is_some_and(|ext| IMAGE_EXTENSIONS.contains(&ext.to_ascii_lowercase().as_str()))
+/// Everything the UI thread knows about what is on screen. Results from the
+/// loader threads arrive through the event loop and read it from here.
+struct View {
+    /// The picture the window shows or is waiting for.
+    current: Option<PathBuf>,
+    /// 0 = nothing shown yet for `current`, 1 = preview, 2 = full picture.
+    shown: u8,
+    ever_shown: bool,
+    /// A picture given on the command line that cannot be opened ends the
+    /// program with an error, as long as the user has not moved on.
+    exit_on_error: bool,
+    folder: Folder,
+    loader: Option<Arc<Loader>>,
+    webhooks: Option<Webhooks>,
 }
 
-/// Find the picture before or after `path` in its folder. The folder is
-/// scanned on every step so newly added or removed files are seen at once.
-/// The order is by file name, ignoring case, and it wraps around at the ends.
-fn neighbor(path: &Path, forward: bool) -> Option<PathBuf> {
-    let dir = path
-        .parent()
-        .filter(|parent| !parent.as_os_str().is_empty())
-        .unwrap_or_else(|| Path::new("."));
-    let mut files: Vec<PathBuf> = std::fs::read_dir(dir)
-        .ok()?
-        .filter_map(|entry| entry.ok().map(|entry| entry.path()))
-        .filter(|file| file.is_file() && has_image_extension(file))
-        .collect();
-    if files.len() < 2 {
-        return None;
+thread_local! {
+    static VIEW: RefCell<View> = const {
+        RefCell::new(View {
+            current: None,
+            shown: 0,
+            ever_shown: false,
+            exit_on_error: false,
+            folder: Folder::new(),
+            loader: None,
+            webhooks: None,
+        })
+    };
+}
+
+/// Make a path absolute without resolving the file itself, so that the
+/// folder listing (which uses the real folder) finds it again.
+fn absolute(path: PathBuf) -> PathBuf {
+    let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
+        return path;
+    };
+    let parent = if parent.as_os_str().is_empty() {
+        Path::new(".")
+    } else {
+        parent
+    };
+    match std::fs::canonicalize(parent) {
+        Ok(parent) => parent.join(name),
+        Err(_) => env::current_dir().map_or(path.clone(), |cwd| cwd.join(&path)),
     }
-    files.sort_by_cached_key(|file| {
-        (
-            file.file_name()
-                .map(|name| name.to_string_lossy().to_lowercase()),
-            file.clone(),
-        )
+}
+
+/// Show `path`: immediately from the RAM cache if it is there, otherwise as
+/// soon as the loader delivers a preview or the full picture.
+fn open(window: &MainWindow, path: PathBuf) {
+    let loader = VIEW.with_borrow_mut(|view| {
+        view.current = Some(path.clone());
+        view.shown = 0;
+        view.loader.clone()
     });
-    let target = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
-    let index = files.iter().position(|file| {
-        std::fs::canonicalize(file).unwrap_or_else(|_| file.clone()) == target
-    })?;
-    let step = if forward { 1 } else { files.len() - 1 };
-    Some(files[(index + step) % files.len()].clone())
-}
+    let Some(loader) = loader else { return };
 
-/// Returns the image and its pixel size (width, height).
-fn load_image(path: &Path) -> Result<(slint::Image, f32, f32), Box<dyn std::error::Error>> {
-    let bytes = std::fs::read(path)?;
-
-    // The `image` crate does not handle SVG, so let Slint render those.
-    let head = String::from_utf8_lossy(&bytes[..bytes.len().min(1024)]);
-    let looks_like_svg = path
-        .extension()
-        .is_some_and(|ext| ext.eq_ignore_ascii_case("svg"))
-        || head.trim_start().starts_with("<svg")
-        || (head.trim_start().starts_with("<?xml") && head.contains("<svg"));
-    if looks_like_svg {
-        let image = slint::Image::load_from_svg_data(&bytes)?;
-        let size = image.size();
-        return Ok((image, size.width.max(1) as f32, size.height.max(1) as f32));
-    }
-
-    // Guess the format from the file contents instead of the extension, so
-    // mislabelled files (for example a PNG saved as .jpg) still open.
-    let reader = ImageReader::new(std::io::Cursor::new(&bytes)).with_guessed_format()?;
-    let mut decoder = reader.into_decoder()?;
-    let orientation = decoder.orientation()?;
-    let mut image = DynamicImage::from_decoder(decoder)?;
-    image.apply_orientation(orientation);
-
-    let rgba = image.to_rgba8();
-    let (width, height) = rgba.dimensions();
-    let mut buffer = SharedPixelBuffer::<slint::Rgba8Pixel>::new(width, height);
-    buffer.make_mut_bytes().copy_from_slice(rgba.as_raw());
-    Ok((slint::Image::from_rgba8(buffer), width as f32, height as f32))
-}
-
-/// Show one picture in the window and reset the zoom to fit.
-fn show_picture(
-    window: &MainWindow,
-    path: &Path,
-    webhooks: &Webhooks,
-) -> Result<(), Box<dyn std::error::Error>> {
-    let (picture, width, height) = load_image(path)?;
     let name = path
         .file_stem()
         .unwrap_or_default()
         .to_string_lossy()
         .into_owned();
+    window.set_file_name(name.into());
+    window.set_zoom_open(false);
+
+    match loader.want(&path) {
+        Some(shot) => apply(window, &path, shot),
+        // Keep the old picture on screen until the new one is ready, but do
+        // not show "No image opened" while the very first one loads.
+        None if !window.get_has_picture() => window.set_loading(true),
+        None => {}
+    }
+
+    // Only now look at the folder, so decoding has already started.
+    let (previous, next) = VIEW.with_borrow_mut(|view| view.folder.neighbors(&path));
+    let neighbors: Vec<PathBuf> = [next, previous].into_iter().flatten().collect();
+    loader.prefetch(&path, &neighbors);
+}
+
+/// Put a delivered picture in the window, unless it is out of date: the user
+/// moved to another picture, or a better copy of this one is already shown.
+fn apply(window: &MainWindow, path: &Path, shot: Shot) {
+    let rank = shot.quality as u8;
+    let wanted = VIEW.with_borrow(|view| view.current.as_deref() == Some(path) && rank > view.shown);
+    if !wanted {
+        return;
+    }
+    let (image, width, height) = match shot.payload {
+        Payload::Raster(pixels) => (
+            slint::Image::from_rgba8(pixels),
+            shot.width as f32,
+            shot.height as f32,
+        ),
+        Payload::Svg(bytes) => match slint::Image::load_from_svg_data(&bytes) {
+            Ok(image) => {
+                let size = image.size();
+                (image, size.width.max(1) as f32, size.height.max(1) as f32)
+            }
+            Err(error) => {
+                fail(window, path, &error.to_string());
+                return;
+            }
+        },
+    };
+    let (first, webhooks) = VIEW.with_borrow_mut(|view| {
+        let first = view.shown == 0;
+        view.shown = rank;
+        view.ever_shown = true;
+        (first, view.webhooks.clone())
+    });
     window.set_image_width(width);
     window.set_image_height(height);
-    window.set_zoom(1.0);
-    window.set_picture(picture);
-    window.set_has_picture(true);
-    window.set_file_name(name.into());
-    webhooks.image_opened(path, width, height);
-    Ok(())
+    if first {
+        // A new picture starts fitted; the full version that replaces its
+        // preview keeps whatever zoom the user chose in the meantime.
+        window.set_zoom(1.0);
+        window.set_has_picture(true);
+        window.set_loading(false);
+    }
+    window.set_picture(image);
+    if first {
+        if let Some(webhooks) = webhooks {
+            webhooks.image_opened(path, width, height);
+        }
+    }
+}
+
+/// A picture could not be opened.
+fn fail(window: &MainWindow, path: &Path, error: &str) {
+    let (is_current, shown, exit) = VIEW.with_borrow(|view| {
+        (
+            view.current.as_deref() == Some(path),
+            view.shown,
+            view.exit_on_error && !view.ever_shown,
+        )
+    });
+    if !is_current {
+        return;
+    }
+    eprintln!("Failed to open image {}: {error}", path.display());
+    if exit {
+        process::exit(1);
+    }
+    // A shown preview is better than nothing if only the full decode failed.
+    if shown == 0 {
+        window.set_picture(slint::Image::default());
+        window.set_has_picture(false);
+        window.set_loading(false);
+        window.set_message("Cannot open this image".into());
+    }
 }
 
 /// Open the previous or next picture in the folder of the current one.
-/// A file that cannot be opened is reported and the current picture stays.
-fn step_picture(
-    window: &MainWindow,
-    current: &RefCell<Option<PathBuf>>,
-    forward: bool,
-    webhooks: &Webhooks,
-) {
-    let Some(path) = current.borrow().clone() else {
+fn step(window: &MainWindow, forward: bool) {
+    let target = VIEW.with_borrow_mut(|view| {
+        view.exit_on_error = false;
+        let current = view.current.clone()?;
+        let (previous, next) = view.folder.neighbors(&current);
+        if forward {
+            next
+        } else {
+            previous
+        }
+    });
+    if let Some(target) = target {
+        open(window, target);
+    }
+}
+
+/// Back to the empty window.
+fn clear(window: &MainWindow) {
+    let loader = VIEW.with_borrow_mut(|view| {
+        view.current = None;
+        view.shown = 0;
+        view.loader.clone()
+    });
+    if let Some(loader) = loader {
+        loader.clear();
+    }
+    window.set_picture(slint::Image::default());
+    window.set_has_picture(false);
+    window.set_loading(false);
+    window.set_file_name("".into());
+    window.set_message("No image opened".into());
+    window.set_zoom_open(false);
+}
+
+/// Move the current picture to the trash at once, then show the next one.
+fn trash_current(window: &MainWindow) {
+    let Some((path, next, loader, webhooks)) = VIEW.with_borrow_mut(|view| {
+        view.exit_on_error = false;
+        let path = view.current.clone()?;
+        let (_, next) = view.folder.neighbors(&path);
+        Some((path, next, view.loader.clone()?, view.webhooks.clone()))
+    }) else {
         return;
     };
-    let Some(next) = neighbor(&path, forward) else {
+    // Before the move: the disk cache key needs the file's metadata.
+    loader.discard(&path);
+    if let Err(error) = trash::delete(&path) {
+        eprintln!("Failed to move {} to the trash: {error}", path.display());
         return;
-    };
-    match show_picture(window, &next, webhooks) {
-        Ok(()) => *current.borrow_mut() = Some(next),
-        Err(error) => eprintln!("Failed to open image {}: {error}", next.display()),
+    }
+    if let Some(webhooks) = webhooks {
+        webhooks.image_trashed(&path);
+    }
+    VIEW.with_borrow_mut(|view| view.folder.invalidate());
+    match next {
+        Some(next) => open(window, next),
+        None => clear(window),
     }
 }
 
@@ -213,41 +313,51 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
 
+    let path = path.map(absolute);
+    if let Some(path) = &path {
+        if !path.is_file() {
+            eprintln!("Failed to open image {}: no such file", path.display());
+            process::exit(1);
+        }
+    }
+
     let window = MainWindow::new()?;
     // Needs the platform that `MainWindow::new()` just initialised, and has
     // to run before the window is shown.
     slint::set_xdg_app_id(APP_ID)?;
 
-    let current = Rc::new(RefCell::new(Option::<PathBuf>::None));
-    let webhooks = Webhooks::from_env();
+    VIEW.with_borrow_mut(|view| {
+        view.loader = Some(Loader::start(window.as_weak()));
+        view.webhooks = Some(Webhooks::from_env());
+        view.exit_on_error = path.is_some();
+    });
 
+    // The window appears at once; the picture follows as soon as it is ready.
     if let Some(path) = path {
-        match show_picture(&window, &path, &webhooks) {
-            Ok(()) => *current.borrow_mut() = Some(path),
-            Err(error) => {
-                eprintln!("Failed to open image {}: {error}", path.display());
-                process::exit(1);
-            }
-        }
+        open(&window, path);
     }
 
     {
-        let current = current.clone();
-        let webhooks = webhooks.clone();
         let weak = window.as_weak();
         window.on_previous_requested(move || {
             if let Some(window) = weak.upgrade() {
-                step_picture(&window, &current, false, &webhooks);
+                step(&window, false);
             }
         });
     }
     {
-        let current = current.clone();
-        let webhooks = webhooks.clone();
         let weak = window.as_weak();
         window.on_next_requested(move || {
             if let Some(window) = weak.upgrade() {
-                step_picture(&window, &current, true, &webhooks);
+                step(&window, true);
+            }
+        });
+    }
+    {
+        let weak = window.as_weak();
+        window.on_trash_requested(move || {
+            if let Some(window) = weak.upgrade() {
+                trash_current(&window);
             }
         });
     }

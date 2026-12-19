@@ -21,6 +21,7 @@ component Btn inherits Rectangle {
     in property <color> ink: #14508c;
     in property <length> size: 34px;
     in property <bool> primary;
+    in property <bool> active;
     callback clicked;
     width: size;
     Rectangle {
@@ -32,7 +33,7 @@ component Btn inherits Rectangle {
         border-color: root.primary ? #d8f0ff : #3a7fb8;
         background: root.primary
             ? @linear-gradient(180deg, #8fd0ff 0%, #2a86d8 50%, #0b4f9c 51%, #35a8f0 100%)
-            : touch.has-hover
+            : (touch.has-hover || root.active)
                 ? @linear-gradient(180deg, #ffffff 0%, #bfe6ff 100%)
                 : @linear-gradient(180deg, #e3f4ff 0%, #9fd0f2 50%, #7fbcea 51%, #b5e0fb 100%);
         Path {
@@ -60,30 +61,35 @@ export component MainWindow inherits Window {
     in property <image> picture;
     in property <string> file-name;
     in property <bool> has-picture;
+    // True while the first picture is still loading.
+    in property <bool> loading: false;
+    // Shown in the empty window.
+    in property <string> message: "No image opened";
     // Pixel size of the picture, used to compute the fit-to-window size.
     in property <float> image-width: 0;
     in property <float> image-height: 0;
     // 1.0 = fit to window, larger = zoomed in, smaller = zoomed out.
     in-out property <float> zoom: 1.0;
+    // The zoom slider that pops up above the zoom button, like Windows 7.
+    in-out property <bool> zoom-open: false;
 
     // Ask the backend to open the previous / next picture in the folder.
     callback previous-requested;
     callback next-requested;
+    // Move the current picture to the trash.
+    callback trash-requested;
 
     function clamp-zoom(z: float) -> float {
         max(0.1, min(20.0, z))
     }
 
-    function zoom-in() {
-        if (root.has-picture) {
-            root.zoom = root.clamp-zoom(root.zoom * 1.25);
-        }
-    }
+    // The zoom slider covers 10% to 2000% of the fit size on a log scale.
+    property <length> slider-pad: 14px;
+    property <length> slider-track: 122px;
+    property <float> zoom-t: max(0.0, min(1.0, Math.log(root.zoom / 0.1, 200.0)));
 
-    function zoom-out() {
-        if (root.has-picture) {
-            root.zoom = root.clamp-zoom(root.zoom / 1.25);
-        }
+    function zoom-from-slider(y: length) {
+        root.zoom = root.clamp-zoom(0.1 * Math.pow(200.0, 1.0 - max(0.0, min(1.0, (y - root.slider-pad) / root.slider-track))));
     }
 
     function zoom-by-wheel(delta: float) {
@@ -98,6 +104,31 @@ export component MainWindow inherits Window {
     min-width: 440px;
     min-height: 320px;
     background: #b9ddf7;
+
+    init => { keys.focus(); }
+
+    // Keyboard: left/right arrows, A/D and the vim keys H/L (J/K) move
+    // between pictures.
+    keys := FocusScope {
+        key-pressed(event) => {
+            if (event.modifiers.control || event.modifiers.alt || event.modifiers.meta) {
+                reject
+            } else if (event.text == Key.LeftArrow || event.text == "a" || event.text == "A"
+                    || event.text == "h" || event.text == "H" || event.text == "k" || event.text == "K") {
+                root.previous-requested();
+                accept
+            } else if (event.text == Key.RightArrow || event.text == "d" || event.text == "D"
+                    || event.text == "l" || event.text == "L" || event.text == "j" || event.text == "J") {
+                root.next-requested();
+                accept
+            } else if (event.text == Key.Escape && root.zoom-open) {
+                root.zoom-open = false;
+                accept
+            } else {
+                reject
+            }
+        }
+    }
 
     VerticalLayout {
         padding-left: 7px;
@@ -171,8 +202,8 @@ export component MainWindow inherits Window {
                     }
                 }
             }
-            if !root.has-picture: Text {
-                text: "No image opened";
+            if !root.has-picture && !root.loading: Text {
+                text: root.message;
                 color: #6b8fb3;
                 font-size: 16px;
                 x: (parent.width - self.width) / 2;
@@ -194,10 +225,12 @@ export component MainWindow inherits Window {
             HorizontalLayout {
                 alignment: center;
                 spacing: 8px;
-                // تكبير
-                Btn { icon: "M 10 3 A 7 7 0 1 1 9.9 3 M 15 15 L 22 22 M 7 10 L 13 10 M 10 7 L 10 13"; clicked => { root.zoom-in(); } }
-                // تصغير
-                Btn { icon: "M 10 3 A 7 7 0 1 1 9.9 3 M 15 15 L 22 22 M 7 10 L 13 10"; clicked => { root.zoom-out(); } }
+                // تكبير وتصغير: زر واحد يفتح شريط التمرير مثل Windows 7
+                zoom-btn := Btn {
+                    icon: "M 10 3 A 7 7 0 1 1 9.9 3 M 15 15 L 22 22";
+                    active: root.zoom-open;
+                    clicked => { root.zoom-open = !root.zoom-open; }
+                }
                 // ملاءمة على قد النافذة
                 Btn { icon: "M 3 8 L 3 3 L 8 3 M 16 3 L 21 3 L 21 8 M 21 16 L 21 21 L 16 21 M 8 21 L 3 21 L 3 16"; clicked => { root.zoom = 1.0; } }
                 Separator { }
@@ -213,7 +246,65 @@ export component MainWindow inherits Window {
                 Btn { icon: "M 19 12 A 7 7 0 1 1 12 5 L 16 5 M 13 2 L 16 5 L 13 8"; }
                 Separator { }
                 // حذف
-                Btn { ink: #c42b1c; icon: "M 5 5 L 19 19 M 19 5 L 5 19"; }
+                Btn { ink: #c42b1c; icon: "M 5 5 L 19 19 M 19 5 L 5 19"; clicked => { root.trash-requested(); } }
+            }
+        }
+    }
+    // Click anywhere else to close the zoom slider.
+    if root.zoom-open: TouchArea {
+        clicked => { root.zoom-open = false; }
+    }
+
+    if root.zoom-open: Rectangle {
+        width: 34px;
+        height: 150px;
+        x: zoom-btn.absolute-position.x + (zoom-btn.width - self.width) / 2;
+        y: zoom-btn.absolute-position.y - self.height;
+        border-radius: 6px;
+        border-width: 1px;
+        border-color: #3a7fb8;
+        background: @linear-gradient(180deg, #ffffff 0%, #d6e9f8 100%);
+
+        // Track
+        Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: root.slider-pad;
+            width: 4px;
+            height: root.slider-track;
+            border-radius: 2px;
+            border-width: 1px;
+            border-color: #6a9ac8;
+            background: #b7d4ee;
+        }
+        // Mark for the fit size (100%)
+        Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: root.slider-pad + (1.0 - Math.log(10.0, 200.0)) * root.slider-track;
+            width: 14px;
+            height: 1px;
+            background: #3a7fb8;
+        }
+        // Thumb
+        Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: root.slider-pad + (1.0 - root.zoom-t) * root.slider-track - self.height / 2;
+            width: 20px;
+            height: 10px;
+            border-radius: 3px;
+            border-width: 1px;
+            border-color: #3a7fb8;
+            background: @linear-gradient(180deg, #ffffff 0%, #bfe0f8 50%, #8cc4ee 51%, #cdeafc 100%);
+        }
+        TouchArea {
+            pointer-event(e) => {
+                if (e.button == PointerEventButton.left && e.kind == PointerEventKind.down) {
+                    root.zoom-from-slider(self.mouse-y);
+                }
+            }
+            moved => {
+                if (self.pressed) {
+                    root.zoom-from-slider(self.mouse-y);
+                }
             }
         }
     }

@@ -66,7 +66,7 @@ jobs:
           cp "target/dist/${BIN_NAME}" "dist/${NAME}/"
           # Makefile + data/ let the tarball install itself with desktop
           # integration:  sudo make install PREFIX=/usr BIN=./nazra
-          cp -r Makefile data LICENSE README.md "dist/${NAME}/"
+          cp -r Makefile data LICENSE README.md CHANGELOG.md "dist/${NAME}/"
           tar -C dist -czf "dist/${NAME}.tar.gz" "${NAME}"
           rm -rf "dist/${NAME}"
 

@@ -33,6 +33,9 @@ enum Event {
         width: f32,
         height: f32,
     },
+    ImageTrashed {
+        path: String,
+    },
 }
 
 impl Webhooks {
@@ -90,6 +93,18 @@ impl Webhooks {
             }
         }
     }
+
+    /// Report that a picture was moved to the trash.
+    pub fn image_trashed(&self, path: &Path) {
+        if let Some(sender) = &self.sender {
+            let event = Event::ImageTrashed {
+                path: path.display().to_string(),
+            };
+            if sender.send(event).is_err() {
+                eprintln!("Webhook worker stopped");
+            }
+        }
+    }
 }
 
 async fn deliver(svix: &Svix, app_id: &str, event: Event) -> svix::Result<()> {
@@ -102,6 +117,7 @@ async fn deliver(svix: &Svix, app_id: &str, event: Event) -> svix::Result<()> {
             "image.opened",
             json!({ "path": path, "width": width, "height": height }),
         ),
+        Event::ImageTrashed { path } => ("image.trashed", json!({ "path": path })),
     };
     let message = MessageIn::new(event_type.to_string(), payload);
     svix.message()

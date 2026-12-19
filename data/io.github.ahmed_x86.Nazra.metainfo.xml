@@ -59,6 +59,11 @@
   <content_rating type="oars-1.1"/>
 
   <releases>
+    <release version="0.5.0" date="2026-12-18">
+      <description>
+        <p>Browse with the arrow keys, A/D or the vim keys. Faster opening through a preview cache and preloading of the previous and next image. The red button moves the picture to the trash. Zoom works like the Windows 7 viewer, with a slider.</p>
+      </description>
+    </release>
     <release version="0.4.0" date="2026-12-18">
       <description>
         <p>Zoom in and zoom out with the toolbar buttons, the mouse wheel or touchpad, and pinch gestures. The fit button scales the picture to the window.</p>

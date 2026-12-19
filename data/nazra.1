@@ -1,4 +1,4 @@
-.TH NAZRA 1 "December 2026" "nazra 0.4.0" "User Commands"
+.TH NAZRA 1 "December 2026" "nazra 0.5.0" "User Commands"
 .SH NAME
 nazra \- minimal image viewer
 .SH SYNOPSIS
@@ -24,6 +24,25 @@ Print a short usage message and exit.
 .TP
 .BR \-V ", " \-\-version
 Print the version and exit.
+.SH KEYS
+.TP
+.BR Left ", " a ", " h ", " k
+Show the previous image in the folder.
+.TP
+.BR Right ", " d ", " l ", " j
+Show the next image in the folder.
+.TP
+.B Escape
+Close the zoom slider.
+.PP
+The red close button in the toolbar moves the current image to the trash and
+shows the next one.
+.SH FILES
+.TP
+.I $XDG_CACHE_HOME/nazra/previews
+Cached previews of large images (default
+.IR ~/.cache/nazra/previews ).
+The cache is limited to 256 MiB and can be deleted at any time.
 .SH DESKTOP INTEGRATION
 The package installs a desktop entry, so Nazra appears in the application menu
 and in the "Open With" list of every file manager that follows the
