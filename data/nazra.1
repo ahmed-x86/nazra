@@ -1,4 +1,4 @@
-.TH NAZRA 1 "December 2026" "nazra 0.5.0" "User Commands"
+.TH NAZRA 1 "December 2026" "nazra 0.6.0" "User Commands"
 .SH NAME
 nazra \- minimal image viewer
 .SH SYNOPSIS
@@ -32,11 +32,32 @@ Show the previous image in the folder.
 .BR Right ", " d ", " l ", " j
 Show the next image in the folder.
 .TP
+.BR + ", " = ", " -
+Zoom in or out.
+.TP
+.B 0
+Fit the image to the window.
+.TP
 .B Escape
-Close the zoom slider.
+Close the information panel or the zoom slider.
 .PP
 The red close button in the toolbar moves the current image to the trash and
 shows the next one.
+.SH MOUSE AND TOUCHPAD
+.TP
+Mouse wheel, Ctrl + scroll
+Zoom in or out at the pointer.
+.TP
+Drag, two-finger touchpad scroll
+Move a zoomed image.
+.TP
+Double-click
+Switch between fit and actual size.
+.PP
+The
+.B ?
+button opens a panel with information about the current image: name, type,
+dimensions, file size, colors, modification date and camera data (EXIF).
 .SH FILES
 .TP
 .I $XDG_CACHE_HOME/nazra/previews

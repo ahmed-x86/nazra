@@ -2,6 +2,23 @@
 
 All notable changes to Nazra are listed here, newest first.
 
+## 0.6.0
+
+- Touchpad support, following the usual conventions: a two-finger scroll
+  moves a zoomed picture, and Ctrl + scroll zooms (this is also how many
+  systems report a pinch). Pinch gestures are still handled on platforms that
+  deliver them to applications.
+- Zooming with the mouse wheel, Ctrl + scroll, a double-click and the `+` /
+  `-` keys now keeps the point under the pointer in place.
+- A zoomed picture can be moved by dragging it with the mouse; the cursor
+  becomes a hand. The picture can no longer be dragged past its edges.
+- Double-click (or double-tap on a touchpad) switches between fit and actual
+  size. `0` fits the picture to the window.
+- The "?" button now shows information about the current picture: name, type,
+  size in pixels, file size, colors, modification date, the camera data stored
+  in the file (EXIF) when there is any, and the folder. The panel follows you
+  while you step through the folder.
+
 ## 0.5.0
 
 - Keyboard navigation: the Left and Right arrow keys, `A` and `D`, and the vim

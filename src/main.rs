@@ -11,6 +11,7 @@ use std::{
 mod decode;
 mod diskcache;
 mod folder;
+mod info;
 mod loader;
 mod webhooks;
 
@@ -191,15 +192,42 @@ fn apply(window: &MainWindow, path: &Path, shot: Shot) {
         // A new picture starts fitted; the full version that replaces its
         // preview keeps whatever zoom the user chose in the meantime.
         window.set_zoom(1.0);
+        window.set_pan_x(0.0);
+        window.set_pan_y(0.0);
         window.set_has_picture(true);
         window.set_loading(false);
     }
     window.set_picture(image);
     if first {
+        refresh_info(window);
+    }
+    if first {
         if let Some(webhooks) = webhooks {
             webhooks.image_opened(path, width, height);
         }
     }
+}
+
+/// Fill the information panel for the current picture.
+fn refresh_info(window: &MainWindow) {
+    if !window.get_info_open() {
+        return;
+    }
+    let path = VIEW.with_borrow(|view| view.current.clone());
+    let rows = path
+        .map(|path| {
+            let size = (window.get_image_width() as u32, window.get_image_height() as u32);
+            info::gather(&path, size)
+        })
+        .unwrap_or_default();
+    let model: Vec<InfoRow> = rows
+        .into_iter()
+        .map(|row| InfoRow {
+            label: row.label.into(),
+            value: row.value.into(),
+        })
+        .collect();
+    window.set_info_rows(slint::ModelRc::new(slint::VecModel::from(model)));
 }
 
 /// A picture could not be opened.
@@ -260,6 +288,9 @@ fn clear(window: &MainWindow) {
     window.set_file_name("".into());
     window.set_message("No image opened".into());
     window.set_zoom_open(false);
+    window.set_pan_x(0.0);
+    window.set_pan_y(0.0);
+    refresh_info(window);
 }
 
 /// Move the current picture to the trash at once, then show the next one.
@@ -358,6 +389,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         window.on_trash_requested(move || {
             if let Some(window) = weak.upgrade() {
                 trash_current(&window);
+            }
+        });
+    }
+
+    {
+        let weak = window.as_weak();
+        window.on_info_requested(move || {
+            if let Some(window) = weak.upgrade() {
+                refresh_info(&window);
             }
         });
     }

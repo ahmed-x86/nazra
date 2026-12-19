@@ -52,9 +52,38 @@ component Btn inherits Rectangle {
     }
 }
 
+// One line of the image information panel: a label and its value.
+component InfoLine inherits HorizontalLayout {
+    in property <string> label;
+    in property <string> value;
+    spacing: 12px;
+    Text {
+        text: root.label;
+        width: 100px;
+        color: #14508c;
+        font-size: 12px;
+        font-weight: 700;
+        wrap: word-wrap;
+        vertical-alignment: top;
+    }
+    Text {
+        text: root.value;
+        color: #1e395b;
+        font-size: 12px;
+        wrap: word-wrap;
+        horizontal-stretch: 1;
+        vertical-alignment: top;
+    }
+}
+
 component Separator inherits Rectangle {
     width: 1px;
     Rectangle { y: 14px; height: parent.height - 28px; background: #3a7fb8; }
+}
+
+export struct InfoRow {
+    label: string,
+    value: string,
 }
 
 export component MainWindow inherits Window {
@@ -72,6 +101,13 @@ export component MainWindow inherits Window {
     in-out property <float> zoom: 1.0;
     // The zoom slider that pops up above the zoom button, like Windows 7.
     in-out property <bool> zoom-open: false;
+    // How far the zoomed picture is moved from the centre of the view.
+    in-out property <length> pan-x: 0px;
+    in-out property <length> pan-y: 0px;
+    // The panel behind the "?" button: facts about the picture.
+    in-out property <bool> info-open: false;
+    in property <[InfoRow]> info-rows;
+    callback info-requested;
 
     // Ask the backend to open the previous / next picture in the folder.
     callback previous-requested;
@@ -92,9 +128,33 @@ export component MainWindow inherits Window {
         root.zoom = root.clamp-zoom(0.1 * Math.pow(200.0, 1.0 - max(0.0, min(1.0, (y - root.slider-pad) / root.slider-track))));
     }
 
-    function zoom-by-wheel(delta: float) {
-        // Positive delta = wheel up / pinch out = zoom in.
-        root.zoom = root.clamp-zoom(root.zoom * max(0.2, 1.0 + delta / 300.0));
+    // Zoom factor for a scroll amount: positive (wheel up) zooms in.
+    pure function zoom-factor(delta: float) -> float {
+        max(0.2, min(5.0, Math.exp(delta / 300.0)))
+    }
+
+    // Move the picture, never further than its edges.
+    function pan-to(x: length, y: length) {
+        root.pan-x = max(-area.max-pan-x, min(area.max-pan-x, x));
+        root.pan-y = max(-area.max-pan-y, min(area.max-pan-y, y));
+    }
+
+    // Zoom to `target` and keep the point (cx, cy), measured from the centre
+    // of the picture area, under the pointer.
+    function zoom-at(target: float, cx: length, cy: length) {
+        let old = root.zoom;
+        let z = root.clamp-zoom(target);
+        let ratio = z / old;
+        let ox = area.off-x;
+        let oy = area.off-y;
+        root.zoom = z;
+        root.pan-to(cx - (cx - ox) * ratio, cy - (cy - oy) * ratio);
+    }
+
+    function fit() {
+        root.zoom = 1.0;
+        root.pan-x = 0px;
+        root.pan-y = 0px;
     }
 
     title: file-name == "" ? "Nazra" : file-name + " - Nazra";
@@ -120,6 +180,18 @@ export component MainWindow inherits Window {
             } else if (event.text == Key.RightArrow || event.text == "d" || event.text == "D"
                     || event.text == "l" || event.text == "L" || event.text == "j" || event.text == "J") {
                 root.next-requested();
+                accept
+            } else if (event.text == "+" || event.text == "=") {
+                root.zoom-at(root.zoom * 1.25, 0px, 0px);
+                accept
+            } else if (event.text == "-" || event.text == "_") {
+                root.zoom-at(root.zoom / 1.25, 0px, 0px);
+                accept
+            } else if (event.text == "0") {
+                root.fit();
+                accept
+            } else if (event.text == Key.Escape && root.info-open) {
+                root.info-open = false;
                 accept
             } else if (event.text == Key.Escape && root.zoom-open) {
                 root.zoom-open = false;
@@ -153,8 +225,19 @@ export component MainWindow inherits Window {
                 width: 20px;
                 height: 20px;
                 border-radius: 10px;
-                background: @linear-gradient(180deg, #6f9fe8, #1c4fb0);
+                background: (info-touch.has-hover || root.info-open)
+                    ? @linear-gradient(180deg, #9ec2f5, #2f63c8)
+                    : @linear-gradient(180deg, #6f9fe8, #1c4fb0);
                 Text { text: "?"; color: white; font-weight: 700; }
+                info-touch := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        root.info-open = !root.info-open;
+                        if (root.info-open) {
+                            root.info-requested();
+                        }
+                    }
+                }
             }
         }
 
@@ -173,15 +256,20 @@ export component MainWindow inherits Window {
                     : min(self.width / root.image-width, self.height / root.image-height);
                 property <length> shown-width: root.image-width * self.fit-scale * root.zoom;
                 property <length> shown-height: root.image-height * self.fit-scale * root.zoom;
+                // How far the picture may be moved before its edge shows.
+                property <length> max-pan-x: max(0px, (self.shown-width - self.width) / 2);
+                property <length> max-pan-y: max(0px, (self.shown-height - self.height) / 2);
+                property <length> off-x: max(-self.max-pan-x, min(self.max-pan-x, root.pan-x));
+                property <length> off-y: max(-self.max-pan-y, min(self.max-pan-y, root.pan-y));
                 Image {
-                    x: (parent.width - self.width) / 2;
-                    y: (parent.height - self.height) / 2;
+                    x: (parent.width - self.width) / 2 + parent.off-x;
+                    y: (parent.height - self.height) / 2 + parent.off-y;
                     width: parent.shown-width;
                     height: parent.shown-height;
                     source: root.picture;
                     image-fit: contain;
                 }
-                // Two-finger pinch on touchpads and touchscreens.
+                // Pinch on platforms that report it (macOS, touchscreens).
                 gesture := ScaleRotateGestureHandler {
                     enabled: root.has-picture;
                     property <float> zoom-at-start: 1.0;
@@ -190,14 +278,57 @@ export component MainWindow inherits Window {
                         root.zoom = root.clamp-zoom(self.zoom-at-start * self.scale);
                     }
                 }
-                // Mouse wheel and touchpad scroll zoom in and out.
-                TouchArea {
+                // Mouse and touchpad:
+                //  - drag with the mouse to move a zoomed picture,
+                //  - two-finger scroll on a touchpad moves it too,
+                //  - the mouse wheel and Ctrl + scroll zoom at the pointer,
+                //  - double-click (or double-tap) toggles fit and actual size.
+                canvas := TouchArea {
+                    property <length> start-x;
+                    property <length> start-y;
+                    mouse-cursor: (root.has-picture && (area.max-pan-x > 0px || area.max-pan-y > 0px))
+                        ? (self.pressed ? MouseCursor.grabbing : MouseCursor.grab)
+                        : MouseCursor.default;
+                    pointer-event(e) => {
+                        if (e.button == PointerEventButton.left && e.kind == PointerEventKind.down) {
+                            self.start-x = area.off-x;
+                            self.start-y = area.off-y;
+                        }
+                    }
+                    moved => {
+                        if (self.pressed && root.has-picture) {
+                            root.pan-to(self.start-x + (self.mouse-x - self.pressed-x),
+                                self.start-y + (self.mouse-y - self.pressed-y));
+                        }
+                    }
+                    double-clicked => {
+                        if (root.has-picture) {
+                            if (root.zoom < 0.99 || root.zoom > 1.01) {
+                                root.fit();
+                            } else {
+                                // Actual size, or twice the fit size when that is about the same.
+                                root.zoom-at(
+                                    abs(1.0 / (area.fit-scale / 1px) - 1.0) < 0.05 ? 2.0 : 1.0 / (area.fit-scale / 1px),
+                                    self.mouse-x - area.width / 2, self.mouse-y - area.height / 2);
+                            }
+                        }
+                    }
                     scroll-event(e) => {
-                        if (root.has-picture && e.delta-y != 0px) {
-                            root.zoom-by-wheel(e.delta-y / 1px);
+                        if (!root.has-picture) {
+                            reject
+                        } else if (e.modifiers.control) {
+                            // Ctrl + scroll, which is also how many systems report a pinch.
+                            root.zoom-at(root.zoom * root.zoom-factor(e.delta-y / 1px),
+                                self.mouse-x - area.width / 2, self.mouse-y - area.height / 2);
+                            accept
+                        } else if (e.delta-x == 0px && e.delta-y != 0px && Math.mod(Math.abs(e.delta-y / 1px), 60.0) == 0.0) {
+                            // A mouse wheel moves in whole notches of 60 px; a touchpad does not.
+                            root.zoom-at(root.zoom * root.zoom-factor(e.delta-y / 1px),
+                                self.mouse-x - area.width / 2, self.mouse-y - area.height / 2);
                             accept
                         } else {
-                            reject
+                            root.pan-to(area.off-x + e.delta-x, area.off-y + e.delta-y);
+                            accept
                         }
                     }
                 }
@@ -232,7 +363,7 @@ export component MainWindow inherits Window {
                     clicked => { root.zoom-open = !root.zoom-open; }
                 }
                 // ملاءمة على قد النافذة
-                Btn { icon: "M 3 8 L 3 3 L 8 3 M 16 3 L 21 3 L 21 8 M 21 16 L 21 21 L 16 21 M 8 21 L 3 21 L 3 16"; clicked => { root.zoom = 1.0; } }
+                Btn { icon: "M 3 8 L 3 3 L 8 3 M 16 3 L 21 3 L 21 8 M 21 16 L 21 21 L 16 21 M 8 21 L 3 21 L 3 16"; clicked => { root.fit(); } }
                 Separator { }
                 // السابق
                 Btn { icon: "M 6 5 L 6 19 M 19 5 L 9 12 L 19 19 Z"; clicked => { root.previous-requested(); } }
@@ -305,6 +436,60 @@ export component MainWindow inherits Window {
                 if (self.pressed) {
                     root.zoom-from-slider(self.mouse-y);
                 }
+            }
+        }
+    }
+    // The image information panel: click outside it, press Esc or the × to close.
+    if root.info-open: Rectangle {
+        background: #00000040;
+        TouchArea { clicked => { root.info-open = false; } }
+    }
+
+    if root.info-open: Rectangle {
+        width: min(480px, root.width - 24px);
+        height: min(info-body.preferred-height + 62px, root.height - 16px);
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        border-radius: 8px;
+        border-width: 1px;
+        border-color: #3a7fb8;
+        background: @linear-gradient(180deg, #ffffff 0%, #e4f1fc 100%);
+        clip: true;
+        TouchArea { }
+        Text {
+            x: 14px;
+            y: 12px;
+            text: "Image information";
+            color: #14508c;
+            font-size: 16px;
+            font-weight: 700;
+        }
+        Flickable {
+            x: 0px;
+            y: 40px;
+            width: parent.width;
+            height: parent.height - 40px;
+            content-height: info-body.preferred-height + 10px;
+            info-body := VerticalLayout {
+                padding-left: 14px;
+                padding-right: 14px;
+                spacing: 5px;
+                for row in root.info-rows: InfoLine {
+                    label: row.label;
+                    value: row.value;
+                }
+            }
+        }
+        Rectangle {
+            x: parent.width - 28px;
+            y: 6px;
+            width: 20px;
+            height: 20px;
+            border-radius: 10px;
+            background: close-touch.has-hover ? #d9534f : transparent;
+            Text { text: "×"; color: close-touch.has-hover ? white : #14508c; font-size: 16px; }
+            close-touch := TouchArea {
+                clicked => { root.info-open = false; }
             }
         }
     }

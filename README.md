@@ -22,8 +22,14 @@ Rust and [Slint](https://slint.dev).
   preview while the full image is still being decoded, and the previous and
   next pictures are preloaded in RAM. See [Cache](#cache).
 - **Zoom** like the Windows 7 photo viewer: the magnifier button opens a
-  vertical zoom slider. The mouse wheel or touchpad scroll and pinch gestures
-  zoom too, and the **fit** button scales the picture to the window.
+  vertical zoom slider. The mouse wheel and Ctrl + scroll zoom at the pointer,
+  a double-click switches between fit and actual size, and the **fit** button
+  scales the picture to the window.
+- **Move** a zoomed picture by dragging it, or with a two-finger scroll on a
+  touchpad. See [Mouse and touchpad](#mouse-and-touchpad).
+- The **?** button shows information about the current picture: name, type,
+  dimensions, file size, colors, modification date, camera data (EXIF) and
+  folder.
 - The red **×** button moves the current picture to the trash right away (no
   confirmation) and shows the next one.
 - Automatic **EXIF orientation**, so phone photos are not sideways.
@@ -58,7 +64,27 @@ expect.
 | --- | --- |
 | `←`, `A`, `H`, `K` | Previous image |
 | `→`, `D`, `L`, `J` | Next image |
-| `Esc` | Close the zoom slider |
+| `+`, `=` / `-` | Zoom in / out |
+| `0` | Fit to window |
+| `Esc` | Close the information panel or the zoom slider |
+
+## Mouse and touchpad
+
+| Input | Action |
+| --- | --- |
+| Mouse wheel | Zoom at the pointer |
+| Ctrl + scroll | Zoom at the pointer (wheel or touchpad) |
+| Two-finger scroll (touchpad) | Move a zoomed picture |
+| Drag with the mouse | Move a zoomed picture |
+| Double-click / double-tap | Switch between fit and actual size |
+
+A mouse wheel is told apart from a touchpad by its scroll steps: a wheel
+reports whole notches, a touchpad reports small continuous amounts.
+
+Pinch-to-zoom is only delivered to applications by the windowing library on
+macOS and iOS. On Linux (Wayland and X11) it never reaches Nazra, so use
+Ctrl + two-finger scroll or a double-tap there. The pinch handler stays in
+place for platforms that do report it.
 
 ## Cache
 
