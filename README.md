@@ -30,8 +30,19 @@ Rust and [Slint](https://slint.dev).
 - The **?** button shows information about the current picture: name, type,
   dimensions, file size, colors, modification date, camera data (EXIF) and
   folder.
-- The red **×** button moves the current picture to the trash right away (no
-  confirmation) and shows the next one.
+- **Menu bar**: **File** (Open With, Exit), **Print**, **E-mail** and
+  **Open**, wired to freedesktop.org tools:
+  - Print checks CUPS with `lpstat -p` and prints with `lp`.
+  - Open With lists the installed programs whose `.desktop` file lists the
+    picture's MIME type in `MimeType=` and opens the picture with the one you
+    pick. It never changes the default program.
+  - Open opens a file chooser (Zenity, Yad or KDialog) to pick an image.
+  - E-mail opens the mail program with `xdg-email --attach`.
+- The **rotate** buttons turn the picture 90° left or right.
+- The **▶** button shows the picture full screen, with no toolbars. Esc leaves
+  full screen.
+- The red **×** button asks first with a centred notice (red **Yes** or
+  **Cancel**), then moves the picture to the trash and shows the next one.
 - Automatic **EXIF orientation**, so phone photos are not sideways.
 - Starts without an argument: `nazra` opens an empty window.
 - **Desktop integration** (freedesktop.org): appears in the application menu
@@ -66,7 +77,7 @@ expect.
 | `→`, `D`, `L`, `J` | Next image |
 | `+`, `=` / `-` | Zoom in / out |
 | `0` | Fit to window |
-| `Esc` | Close the information panel or the zoom slider |
+| `Esc` | Close a menu, dialog, the information panel or the zoom slider |
 
 ## Mouse and touchpad
 

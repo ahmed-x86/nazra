@@ -103,6 +103,21 @@ pub fn to_pixels(image: &DynamicImage) -> Pixels {
     buffer
 }
 
+/// Rotate the pixels by 90 degrees, clockwise or counterclockwise.
+pub fn rotate90(pixels: &Pixels, clockwise: bool) -> Pixels {
+    let (w, h) = (pixels.width(), pixels.height());
+    let src = pixels.as_slice();
+    let mut out = Pixels::new(h, w);
+    let dst = out.make_mut_slice();
+    for y in 0..h {
+        for x in 0..w {
+            let (nx, ny) = if clockwise { (h - 1 - y, x) } else { (y, w - 1 - x) };
+            dst[(ny * h + nx) as usize] = src[(y * w + x) as usize];
+        }
+    }
+    out
+}
+
 /// A smaller copy for the preview cache, or `None` if the picture is small.
 pub fn make_preview(image: &DynamicImage) -> Option<DynamicImage> {
     (image.width().max(image.height()) > PREVIEW_MAX)

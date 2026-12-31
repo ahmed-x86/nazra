@@ -1,18 +1,97 @@
-// زر شريط علوي (شكل فقط)
+// زر شريط علوي
 component MenuItem inherits Rectangle {
     in property <string> label;
     in property <bool> arrow;
+    in property <bool> enabled: true;
+    in property <bool> active: false;
+    callback clicked;
     width: row.preferred-width;
     border-radius: 3px;
-    background: touch.has-hover ? #ffffffb0 : transparent;
+    background: (touch.has-hover || root.active) && root.enabled ? #ffffffb0 : transparent;
     row := HorizontalLayout {
         padding-left: 12px;
         padding-right: 12px;
         spacing: 8px;
-        Text { text: root.label; color: #1e395b; font-size: 13px; vertical-alignment: center; }
-        if root.arrow: Text { text: "▾"; color: #1e395b; vertical-alignment: center; }
+        Text { text: root.label; color: root.enabled ? #1e395b : #9aa9b8; font-size: 13px; vertical-alignment: center; }
+        if root.arrow: Text { text: "▾"; color: root.enabled ? #1e395b : #9aa9b8; vertical-alignment: center; }
     }
-    touch := TouchArea { }
+    touch := TouchArea {
+        mouse-cursor: root.enabled ? MouseCursor.pointer : MouseCursor.default;
+        clicked => { if (root.enabled) { root.clicked(); } }
+    }
+}
+
+// عنصر داخل قائمة منسدلة
+component DropItem inherits Rectangle {
+    in property <string> label;
+    in property <bool> arrow: false;
+    in property <bool> enabled: true;
+    in property <bool> checked: false;
+    callback clicked;
+    callback hovered;
+    height: 26px;
+    background: touch.has-hover && root.enabled ? #cde6fb : transparent;
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 12px;
+        spacing: 4px;
+        Text {
+            text: root.checked ? "✓" : "";
+            width: 14px;
+            color: #14508c;
+            font-size: 12px;
+            vertical-alignment: center;
+        }
+        Text {
+            text: root.label;
+            color: root.enabled ? #1e395b : #9aa9b8;
+            font-size: 13px;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+        }
+        if root.arrow: Text { text: "▸"; color: #1e395b; vertical-alignment: center; }
+    }
+    touch := TouchArea {
+        mouse-cursor: root.enabled && !root.arrow ? MouseCursor.pointer : MouseCursor.default;
+        moved => { root.hovered(); }
+        clicked => { if (root.enabled) { root.clicked(); } }
+    }
+}
+
+component MenuSeparator inherits Rectangle {
+    height: 9px;
+    background: transparent;
+    Rectangle { y: 4px; x: 6px; width: parent.width - 12px; height: 1px; background: #c8d8ea; }
+}
+
+// زر داخل نافذة حوار
+component DialogButton inherits Rectangle {
+    in property <string> label;
+    in property <bool> primary: false;
+    in property <bool> danger: false;
+    in property <bool> enabled: true;
+    callback clicked;
+    width: max(78px, button-text.preferred-width + 24px);
+    height: 28px;
+    border-radius: 4px;
+    border-width: 1px;
+    border-color: !root.enabled ? #b8c7d8 : (root.danger ? #9b1c14 : #3a7fb8);
+    background: !root.enabled ? #e8eef5 : root.danger
+        ? (touch.has-hover ? #e0453a : #c42b1c)
+        : root.primary
+            ? (touch.has-hover ? #5aa8e8 : #3a8fe0)
+            : (touch.has-hover ? #e3f2ff : #f4f9fe);
+    button-text := Text {
+        text: root.label;
+        color: !root.enabled ? #9aa9b8 : (root.primary || root.danger) ? white : #14508c;
+        font-size: 13px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    touch := TouchArea {
+        mouse-cursor: root.enabled ? MouseCursor.pointer : MouseCursor.default;
+        clicked => { if (root.enabled) { root.clicked(); } }
+    }
 }
 
 // زر سفلي دائري بأيقونة مرسومة (شكل فقط)
@@ -22,6 +101,7 @@ component Btn inherits Rectangle {
     in property <length> size: 34px;
     in property <bool> primary;
     in property <bool> active;
+    in property <bool> enabled: true;
     callback clicked;
     width: size;
     Rectangle {
@@ -31,6 +111,7 @@ component Btn inherits Rectangle {
         border-radius: self.height / 2;
         border-width: root.primary ? 2px : 1px;
         border-color: root.primary ? #d8f0ff : #3a7fb8;
+        opacity: root.enabled ? 1.0 : 0.45;
         background: root.primary
             ? @linear-gradient(180deg, #8fd0ff 0%, #2a86d8 50%, #0b4f9c 51%, #35a8f0 100%)
             : (touch.has-hover || root.active)
@@ -47,7 +128,8 @@ component Btn inherits Rectangle {
             fill: transparent;
         }
         touch := TouchArea {
-            clicked => { root.clicked(); }
+            mouse-cursor: root.enabled ? MouseCursor.pointer : MouseCursor.default;
+            clicked => { if (root.enabled) { root.clicked(); } }
         }
     }
 }
@@ -86,6 +168,12 @@ export struct InfoRow {
     value: string,
 }
 
+// An installed program that can open the current picture.
+export struct AppItem {
+    id: string,
+    name: string,
+}
+
 export component MainWindow inherits Window {
     in property <image> picture;
     in property <string> file-name;
@@ -114,6 +202,29 @@ export component MainWindow inherits Window {
     callback next-requested;
     // Move the current picture to the trash.
     callback trash-requested;
+
+    // The open top menu ("" = none), the Open With submenu and the dialog
+    // ("" = none or "trash").
+    in-out property <string> open-menu: "";
+    in-out property <bool> openwith-open: false;
+    in-out property <string> dialog: "";
+    // Programs that handle the MIME type of the current picture.
+    in property <[AppItem]> apps;
+    // CUPS knows at least one printer.
+    in property <bool> has-printer: false;
+    // A short message shown below the menu bar; click it to dismiss.
+    in-out property <string> notice: "";
+    // Full-screen slideshow: hides the bars, fills the screen.
+    in-out property <bool> fullscreen: false;
+
+    callback menu-opened(string);
+    callback print-requested;
+    callback open-with-requested(string);
+    callback email-requested;
+    callback exit-requested;
+    callback fullscreen-requested(bool);
+    callback open-file-requested;
+    callback rotate-requested(int);
 
     function clamp-zoom(z: float) -> float {
         max(0.1, min(20.0, z))
@@ -163,7 +274,7 @@ export component MainWindow inherits Window {
     preferred-height: 520px;
     min-width: 440px;
     min-height: 320px;
-    background: #b9ddf7;
+    background: root.fullscreen ? #000000 : #b9ddf7;
 
     init => { keys.focus(); }
 
@@ -190,6 +301,17 @@ export component MainWindow inherits Window {
             } else if (event.text == "0") {
                 root.fit();
                 accept
+            } else if (event.text == Key.Escape && root.dialog != "") {
+                root.dialog = "";
+                accept
+            } else if (event.text == Key.Escape && root.open-menu != "") {
+                root.open-menu = "";
+                root.openwith-open = false;
+                accept
+            } else if (event.text == Key.Escape && root.fullscreen) {
+                root.fullscreen = false;
+                root.fullscreen-requested(false);
+                accept
             } else if (event.text == Key.Escape && root.info-open) {
                 root.info-open = false;
                 accept
@@ -203,22 +325,52 @@ export component MainWindow inherits Window {
     }
 
     VerticalLayout {
-        padding-left: 7px;
-        padding-right: 7px;
-        padding-top: 4px;
+        padding-left: root.fullscreen ? 0px : 7px;
+        padding-right: root.fullscreen ? 0px : 7px;
+        padding-top: root.fullscreen ? 0px : 4px;
 
         // الشريط العلوي
         Rectangle {
-            height: 30px;
+            visible: !root.fullscreen;
+            clip: true;
+            height: root.fullscreen ? 0px : 30px;
             background: @linear-gradient(180deg, #fdfeff 0%, #e8f0fa 50%, #dbe6f4 51%, #e6eef9 100%);
             HorizontalLayout {
                 padding: 3px;
                 alignment: start;
-                MenuItem { label: "File"; arrow: true; }
-                MenuItem { label: "Print"; arrow: true; }
-                MenuItem { label: "E-mail"; }
-                MenuItem { label: "Burn"; arrow: true; }
-                MenuItem { label: "Open"; arrow: true; }
+                file-btn := MenuItem {
+                    label: "File"; arrow: true;
+                    active: root.open-menu == "file";
+                    clicked => {
+                        root.openwith-open = false;
+                        root.open-menu = root.open-menu == "file" ? "" : "file";
+                        if (root.open-menu == "file") { root.menu-opened("file"); }
+                    }
+                }
+                print-btn := MenuItem {
+                    label: "Print"; arrow: true;
+                    active: root.open-menu == "print";
+                    clicked => {
+                        root.open-menu = root.open-menu == "print" ? "" : "print";
+                        if (root.open-menu == "print") { root.menu-opened("print"); }
+                    }
+                }
+                email-btn := MenuItem {
+                    label: "E-mail";
+                    enabled: root.has-picture;
+                    clicked => {
+                        root.open-menu = "";
+                        root.email-requested();
+                    }
+                }
+                MenuItem {
+                    label: "Open";
+                    clicked => {
+                        root.open-menu = "";
+                        root.openwith-open = false;
+                        root.open-file-requested();
+                    }
+                }
             }
             Rectangle {
                 x: parent.width - 27px;
@@ -244,11 +396,11 @@ export component MainWindow inherits Window {
         // مساحة الصورة
         Rectangle {
             vertical-stretch: 1;
-            background: #f3f7fc;
+            background: root.fullscreen ? #000000 : #f3f7fc;
             clip: true;
             area := Rectangle {
-                x: 24px;
-                width: parent.width - 48px;
+                x: root.fullscreen ? 0px : 24px;
+                width: root.fullscreen ? parent.width : parent.width - 48px;
                 height: parent.height;
                 clip: true;
                 property <length> fit-scale: (root.image-width <= 0 || root.image-height <= 0 || self.width <= 0px || self.height <= 0px)
@@ -344,7 +496,9 @@ export component MainWindow inherits Window {
 
         // شريط التحكم
         Rectangle {
-            height: 60px;
+            visible: !root.fullscreen;
+            clip: true;
+            height: root.fullscreen ? 0px : 60px;
             Rectangle {
                 width: 420px;
                 height: 40px;
@@ -367,17 +521,33 @@ export component MainWindow inherits Window {
                 Separator { }
                 // السابق
                 Btn { icon: "M 6 5 L 6 19 M 19 5 L 9 12 L 19 19 Z"; clicked => { root.previous-requested(); } }
-                // عرض الشرائح
-                Btn { primary: true; size: 46px; icon: "M 7 4 L 20 12 L 7 20 Z"; }
+                // عرض ملء الشاشة
+                Btn {
+                    primary: true;
+                    size: 46px;
+                    icon: "M 7 4 L 20 12 L 7 20 Z";
+                    clicked => {
+                        if (root.has-picture) {
+                            root.open-menu = "";
+                            root.openwith-open = false;
+                            root.dialog = "";
+                            root.info-open = false;
+                            root.zoom-open = false;
+                            root.fit();
+                            root.fullscreen = true;
+                            root.fullscreen-requested(true);
+                        }
+                    }
+                }
                 // التالي
                 Btn { icon: "M 18 5 L 18 19 M 5 5 L 15 12 L 5 19 Z"; clicked => { root.next-requested(); } }
                 Separator { }
                 // تدوير
-                Btn { icon: "M 5 12 A 7 7 0 1 0 12 5 L 8 5 M 11 2 L 8 5 L 11 8"; }
-                Btn { icon: "M 19 12 A 7 7 0 1 1 12 5 L 16 5 M 13 2 L 16 5 L 13 8"; }
+                Btn { enabled: root.has-picture; icon: "M 5 12 A 7 7 0 1 0 12 5 L 8 5 M 11 2 L 8 5 L 11 8"; clicked => { root.rotate-requested(-1); } }
+                Btn { enabled: root.has-picture; icon: "M 19 12 A 7 7 0 1 1 12 5 L 16 5 M 13 2 L 16 5 L 13 8"; clicked => { root.rotate-requested(1); } }
                 Separator { }
                 // حذف
-                Btn { ink: #c42b1c; icon: "M 5 5 L 19 19 M 19 5 L 5 19"; clicked => { root.trash-requested(); } }
+                Btn { ink: #c42b1c; icon: "M 5 5 L 19 19 M 19 5 L 5 19"; enabled: root.has-picture; clicked => { root.dialog = "trash"; } }
             }
         }
     }
@@ -493,4 +663,169 @@ export component MainWindow inherits Window {
             }
         }
     }
+
+    // Click outside a menu to close it.
+    backdrop := TouchArea {
+        visible: root.open-menu != "";
+        y: 36px;
+        width: root.width;
+        height: root.height - 36px;
+        clicked => {
+            root.open-menu = "";
+            root.openwith-open = false;
+        }
+    }
+
+    // File menu
+    file-menu := Rectangle {
+        visible: root.open-menu == "file";
+        x: file-btn.absolute-position.x;
+        y: file-btn.absolute-position.y + file-btn.height + 1px;
+        width: max(190px, file-items.preferred-width + 4px);
+        height: file-items.preferred-height + 4px;
+        border-radius: 3px;
+        border-width: 1px;
+        border-color: #7b9dc4;
+        background: #f4f8fd;
+        TouchArea { }
+        file-items := VerticalLayout {
+            x: 2px;
+            y: 2px;
+            openwith-item := DropItem {
+                label: "Open With";
+                arrow: true;
+                enabled: root.has-picture;
+                hovered => { root.openwith-open = root.has-picture; }
+                clicked => { root.openwith-open = root.has-picture; }
+            }
+            MenuSeparator { }
+            DropItem {
+                label: "Exit";
+                hovered => { root.openwith-open = false; }
+                clicked => {
+                    root.open-menu = "";
+                    root.exit-requested();
+                }
+            }
+        }
+    }
+
+    // Open With submenu
+    Rectangle {
+        visible: root.open-menu == "file" && root.openwith-open && root.has-picture;
+        x: file-menu.x + file-menu.width - 1px;
+        y: openwith-item.absolute-position.y;
+        width: max(220px, openwith-items.preferred-width + 4px);
+        height: openwith-items.preferred-height + 4px;
+        border-radius: 3px;
+        border-width: 1px;
+        border-color: #7b9dc4;
+        background: #f4f8fd;
+        TouchArea { }
+        openwith-items := VerticalLayout {
+            x: 2px;
+            y: 2px;
+            if root.apps.length == 0: DropItem {
+                label: "No installed program";
+                enabled: false;
+            }
+            for app in root.apps: DropItem {
+                label: app.name;
+                clicked => {
+                    root.open-menu = "";
+                    root.openwith-open = false;
+                    root.open-with-requested(app.id);
+                }
+            }
+        }
+    }
+
+    // Print menu (CUPS through lp)
+    Rectangle {
+        visible: root.open-menu == "print";
+        x: print-btn.absolute-position.x;
+        y: print-btn.absolute-position.y + print-btn.height + 1px;
+        width: max(180px, print-items.preferred-width + 4px);
+        height: print-items.preferred-height + 4px;
+        border-radius: 3px;
+        border-width: 1px;
+        border-color: #7b9dc4;
+        background: #f4f8fd;
+        TouchArea { }
+        print-items := VerticalLayout {
+            x: 2px;
+            y: 2px;
+            DropItem {
+                label: root.has-printer ? "Print..." : "No printer found";
+                enabled: root.has-picture && root.has-printer;
+                clicked => { root.open-menu = ""; root.print-requested(); }
+            }
+        }
+    }
+
+    // Short notice below the menu bar.
+    if root.notice != "": Rectangle {
+        x: max(12px, (root.width - self.width) / 2);
+        y: 40px;
+        width: max(140px, notice-row.preferred-width + 24px);
+        height: notice-row.preferred-height + 14px;
+        border-radius: 4px;
+        border-width: 1px;
+        border-color: #7b9dc4;
+        background: #ffffe8f0;
+        notice-row := HorizontalLayout {
+            x: 12px;
+            y: 6px;
+            Text { text: root.notice; color: #1e395b; font-size: 13px; vertical-alignment: center; }
+        }
+        TouchArea { clicked => { root.notice = ""; } }
+    }
+
+    // Move to trash confirmation
+    if root.dialog == "trash": Rectangle {
+        background: #00000040;
+        TouchArea { clicked => { root.dialog = ""; } }
+    }
+    if root.dialog == "trash": Rectangle {
+        width: min(max(trash-text.preferred-width, trash-buttons.preferred-width) + 32px, root.width - 24px);
+        height: trash-text.preferred-height + trash-buttons.preferred-height + 14px + 28px;
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2;
+        border-radius: 8px;
+        border-width: 1px;
+        border-color: #3a7fb8;
+        background: @linear-gradient(180deg, #ffffff 0%, #e4f1fc 100%);
+        TouchArea { }
+        trash-text := Text {
+            x: 16px;
+            y: 14px;
+            width: parent.width - 32px;
+            height: self.preferred-height;
+            text: "Move this image to the trash?";
+            color: #14508c;
+            font-size: 14px;
+            font-weight: 700;
+            wrap: word-wrap;
+        }
+        trash-buttons := HorizontalLayout {
+            x: 16px;
+            y: trash-text.y + trash-text.height + 14px;
+            width: parent.width - 32px;
+            alignment: end;
+            spacing: 8px;
+            DialogButton {
+                label: "Yes";
+                danger: true;
+                clicked => {
+                    root.dialog = "";
+                    root.trash-requested();
+                }
+            }
+            DialogButton {
+                label: "Cancel";
+                clicked => { root.dialog = ""; }
+            }
+        }
+    }
+
 }

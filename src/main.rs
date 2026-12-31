@@ -9,6 +9,7 @@ use std::{
 };
 
 mod decode;
+mod desktop;
 mod diskcache;
 mod folder;
 mod info;
@@ -90,6 +91,12 @@ struct View {
     folder: Folder,
     loader: Option<Arc<Loader>>,
     webhooks: Option<Webhooks>,
+    /// MIME type the `apps` list in the window was built for.
+    mime: Option<String>,
+    /// The unrotated pixels of the picture on screen, and how many quarter
+    /// turns clockwise the user added with the rotate buttons.
+    pixels: Option<decode::Pixels>,
+    turns: u8,
 }
 
 thread_local! {
@@ -102,6 +109,9 @@ thread_local! {
             folder: Folder::new(),
             loader: None,
             webhooks: None,
+            mime: None,
+            pixels: None,
+            turns: 0,
         })
     };
 }
@@ -129,6 +139,8 @@ fn open(window: &MainWindow, path: PathBuf) {
     let loader = VIEW.with_borrow_mut(|view| {
         view.current = Some(path.clone());
         view.shown = 0;
+        view.pixels = None;
+        view.turns = 0;
         view.loader.clone()
     });
     let Some(loader) = loader else { return };
@@ -140,6 +152,7 @@ fn open(window: &MainWindow, path: PathBuf) {
         .into_owned();
     window.set_file_name(name.into());
     window.set_zoom_open(false);
+    refresh_apps(window, false);
 
     match loader.want(&path) {
         Some(shot) => apply(window, &path, shot),
@@ -164,11 +177,13 @@ fn apply(window: &MainWindow, path: &Path, shot: Shot) {
         return;
     }
     let (image, width, height) = match shot.payload {
-        Payload::Raster(pixels) => (
-            slint::Image::from_rgba8(pixels),
-            shot.width as f32,
-            shot.height as f32,
-        ),
+        Payload::Raster(pixels) => {
+            let turns = VIEW.with_borrow(|view| view.turns);
+            let pixels = rotated(&pixels, turns);
+            let (width, height) = (pixels.width() as f32, pixels.height() as f32);
+            VIEW.with_borrow_mut(|view| view.pixels = Some(pixels.clone()));
+            (slint::Image::from_rgba8(pixels), width, height)
+        }
         Payload::Svg(bytes) => match slint::Image::load_from_svg_data(&bytes) {
             Ok(image) => {
                 let size = image.size();
@@ -206,6 +221,36 @@ fn apply(window: &MainWindow, path: &Path, shot: Shot) {
             webhooks.image_opened(path, width, height);
         }
     }
+}
+
+/// Turn pixels by `turns` quarter turns clockwise.
+fn rotated(pixels: &decode::Pixels, turns: u8) -> decode::Pixels {
+    let mut out = pixels.clone();
+    for _ in 0..turns % 4 {
+        out = decode::rotate90(&out, true);
+    }
+    out
+}
+
+/// Rotate the picture on screen; `direction` is 1 (clockwise) or -1.
+fn rotate(window: &MainWindow, direction: i32) {
+    let Some(source) = VIEW.with_borrow(|view| {
+        view.current.as_ref()?;
+        view.pixels.clone()
+    }) else {
+        return;
+    };
+    let turns = VIEW.with_borrow_mut(|view| {
+        view.turns = match direction {
+            1 => (view.turns + 1) % 4,
+            _ => (view.turns + 3) % 4,
+        };
+        view.turns
+    });
+    let pixels = rotated(&source, turns);
+    window.set_image_width(pixels.width() as f32);
+    window.set_image_height(pixels.height() as f32);
+    window.set_picture(slint::Image::from_rgba8(pixels));
 }
 
 /// Fill the information panel for the current picture.
@@ -290,7 +335,53 @@ fn clear(window: &MainWindow) {
     window.set_zoom_open(false);
     window.set_pan_x(0.0);
     window.set_pan_y(0.0);
+    VIEW.with_borrow_mut(|view| {
+        view.mime = None;
+        view.pixels = None;
+        view.turns = 0;
+    });
+    refresh_apps(window, true);
     refresh_info(window);
+}
+
+fn current_path() -> Option<PathBuf> {
+    VIEW.with_borrow(|view| view.current.clone())
+}
+
+fn notice(window: &MainWindow, text: &str) {
+    window.set_notice(text.into());
+}
+
+/// Rebuild the list of installed programs that can open the current picture.
+/// The `.desktop` files are read again only when the picture's MIME type
+/// changed or when a menu asks for a fresh list (`force`).
+fn refresh_apps(window: &MainWindow, force: bool) {
+    let Some(path) = current_path() else {
+        VIEW.with_borrow_mut(|view| view.mime = None);
+        window.set_apps(slint::ModelRc::new(slint::VecModel::<AppItem>::from(
+            Vec::<AppItem>::new(),
+        )));
+        return;
+    };
+    let mime = desktop::mime_for(&path);
+    let same = VIEW.with_borrow(|view| view.mime.as_deref() == Some(mime.as_str()));
+    if same && !force {
+        return;
+    }
+    VIEW.with_borrow_mut(|view| view.mime = Some(mime.clone()));
+    let apps = desktop::apps_for_mime(&mime);
+    let model: Vec<AppItem> = apps
+        .iter()
+        .map(|app| AppItem {
+            id: app.id.clone().into(),
+            name: app.name.clone().into(),
+        })
+        .collect();
+    window.set_apps(slint::ModelRc::new(slint::VecModel::from(model)));
+}
+
+fn app_by_id(mime: &str, id: &str) -> Option<desktop::App> {
+    desktop::apps_for_mime(mime).into_iter().find(|app| app.id == id)
 }
 
 /// Move the current picture to the trash at once, then show the next one.
@@ -392,12 +483,108 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         });
     }
+    {
+        let weak = window.as_weak();
+        window.on_rotate_requested(move |direction| {
+            if let Some(window) = weak.upgrade() {
+                rotate(&window, direction);
+            }
+        });
+    }
+    {
+        let weak = window.as_weak();
+        window.on_open_file_requested(move || {
+            let weak = weak.clone();
+            std::thread::spawn(move || match desktop::pick_image() {
+                Ok(Some(path)) => {
+                    let _ = weak.upgrade_in_event_loop(move |window| {
+                        open(&window, absolute(path));
+                    });
+                }
+                Ok(None) => {}
+                Err(error) => {
+                    eprintln!("{error}");
+                    let _ = weak.upgrade_in_event_loop(move |window| {
+                        notice(&window, &error);
+                    });
+                }
+            });
+        });
+    }
 
     {
         let weak = window.as_weak();
         window.on_info_requested(move || {
             if let Some(window) = weak.upgrade() {
                 refresh_info(&window);
+            }
+        });
+    }
+
+    window.set_has_printer(desktop::has_printer());
+
+    {
+        let weak = window.as_weak();
+        window.on_menu_opened(move |_menu| {
+            if let Some(window) = weak.upgrade() {
+                window.set_has_printer(desktop::has_printer());
+                refresh_apps(&window, true);
+            }
+        });
+    }
+    {
+        let weak = window.as_weak();
+        window.on_print_requested(move || {
+            if let Some(window) = weak.upgrade() {
+                let Some(path) = current_path() else { return };
+                match desktop::print(&path) {
+                    Ok(()) => notice(&window, "Sent to the printer"),
+                    Err(error) => {
+                        eprintln!("Failed to print {}: {error}", path.display());
+                        notice(&window, &format!("Cannot print: {error}"));
+                    }
+                }
+            }
+        });
+    }
+    {
+        let weak = window.as_weak();
+        window.on_open_with_requested(move |id| {
+            if let Some(window) = weak.upgrade() {
+                let Some(path) = current_path() else { return };
+                let mime = desktop::mime_for(&path);
+                match app_by_id(&mime, &id) {
+                    Some(app) => {
+                        if let Err(error) = desktop::launch(&app, &path) {
+                            eprintln!("{error}");
+                            notice(&window, &error);
+                        }
+                    }
+                    None => notice(&window, "The program is no longer installed"),
+                }
+            }
+        });
+    }
+    {
+        let weak = window.as_weak();
+        window.on_email_requested(move || {
+            if let Some(window) = weak.upgrade() {
+                let Some(path) = current_path() else { return };
+                if let Err(error) = desktop::email(&path) {
+                    eprintln!("{error}");
+                    notice(&window, &error);
+                }
+            }
+        });
+    }
+    window.on_exit_requested(|| {
+        let _ = slint::quit_event_loop();
+    });
+    {
+        let weak = window.as_weak();
+        window.on_fullscreen_requested(move |on| {
+            if let Some(window) = weak.upgrade() {
+                window.window().set_fullscreen(on);
             }
         });
     }

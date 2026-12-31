@@ -1,6 +1,6 @@
 [package]
 name = "nazra"
-version = "0.6.0"
+version = "0.7.0"
 edition = "2021"
 description = "Minimal image viewer for Linux, built with Rust and Slint"
 license = "MIT"
