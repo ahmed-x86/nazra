@@ -2,7 +2,6 @@ use std::{
     cell::RefCell,
     env,
     ffi::OsString,
-    os::unix::ffi::OsStringExt,
     path::{Path, PathBuf},
     process,
     sync::Arc,
@@ -55,7 +54,24 @@ fn path_from_arg(arg: OsString) -> PathBuf {
         Some(host) if host.eq_ignore_ascii_case("localhost") => &rest[9..],
         _ => rest,
     };
-    PathBuf::from(OsString::from_vec(percent_decode(rest)))
+    path_from_bytes(percent_decode(rest))
+}
+
+#[cfg(unix)]
+fn path_from_bytes(bytes: Vec<u8>) -> PathBuf {
+    use std::os::unix::ffi::OsStringExt;
+    PathBuf::from(OsString::from_vec(bytes))
+}
+
+#[cfg(not(unix))]
+fn path_from_bytes(bytes: Vec<u8>) -> PathBuf {
+    let text = String::from_utf8_lossy(&bytes);
+    // `file:///C:/path` leaves a leading `/` before the drive letter.
+    let trimmed = match text.as_bytes() {
+        [b'/', _, b':', ..] => &text[1..],
+        _ => &text,
+    };
+    PathBuf::from(trimmed)
 }
 
 fn percent_decode(input: &str) -> Vec<u8> {

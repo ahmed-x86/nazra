@@ -9,14 +9,13 @@
 use std::path::{Path, PathBuf};
 
 use windows::core::{w, PCWSTR};
-use windows::Win32::Foundation::{HWND, MAX_PATH};
+use windows::Win32::Foundation::HWND;
 use windows::Win32::System::Registry::{
-    RegCloseKey, RegEnumKeyExW, RegOpenKeyExW, RegQueryValueExW, HKEY, HKEY_CLASSES_ROOT,
-    KEY_READ, REG_SZ,
+    RegCloseKey, RegOpenKeyExW, RegQueryValueExW, HKEY, HKEY_CLASSES_ROOT, KEY_READ, REG_SZ,
 };
 use windows::Win32::UI::Shell::{
     FileOpenDialog, IFileOpenDialog, SHGetKnownFolderPath, ShellExecuteW, FOLDERID_Pictures,
-    KF_FLAG_DEFAULT, SIGDN_FILESYSPATH,
+    KF_FLAG_DEFAULT,
 };
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 
@@ -81,7 +80,7 @@ fn friendly_name_for_progid(progid: &str) -> String {
         if RegOpenKeyExW(
             HKEY_CLASSES_ROOT,
             PCWSTR::from_raw(wide.as_ptr()),
-            Some(0),
+            0,
             KEY_READ,
             &mut key,
         )
@@ -101,7 +100,7 @@ fn friendly_name_for_progid(progid: &str) -> String {
         if RegOpenKeyExW(
             HKEY_CLASSES_ROOT,
             PCWSTR::from_raw(wide.as_ptr()),
-            Some(0),
+            0,
             KEY_READ,
             &mut key,
         )
@@ -133,7 +132,7 @@ pub fn apps_for_mime(mime: &str) -> Vec<App> {
         if RegOpenKeyExW(
             HKEY_CLASSES_ROOT,
             PCWSTR::from_raw(wide.as_ptr()),
-            Some(0),
+            0,
             KEY_READ,
             &mut key,
         )
@@ -147,7 +146,7 @@ pub fn apps_for_mime(mime: &str) -> Vec<App> {
                 let status = windows::Win32::System::Registry::RegEnumValueW(
                     key,
                     index,
-                    Some(windows::core::PWSTR::from_raw(name_buf.as_mut_ptr())),
+                    windows::core::PWSTR::from_raw(name_buf.as_mut_ptr()),
                     &mut name_len,
                     None,
                     None,
@@ -241,7 +240,7 @@ pub fn launch(app: &App, path: &Path) -> Result<(), String> {
 /// default printer exist", which is enough to enable/disable the Print
 /// button sensibly without the full spooler API.
 pub fn has_printer() -> bool {
-    use windows::Win32::Graphics::Gdi::GetDefaultPrinterW;
+    use windows::Win32::Graphics::Printing::GetDefaultPrinterW;
     let mut size: u32 = 0;
     unsafe {
         let _ = GetDefaultPrinterW(windows::core::PWSTR::null(), &mut size);
@@ -314,11 +313,15 @@ pub fn pick_image() -> Result<Option<PathBuf>, String> {
         if let Ok(folder_path) = SHGetKnownFolderPath(&FOLDERID_Pictures, KF_FLAG_DEFAULT, None) {
             if let Ok(item) = windows::Win32::UI::Shell::SHCreateItemFromParsingName::<
                 _,
+                _,
                 windows::Win32::UI::Shell::IShellItem,
             >(PCWSTR(folder_path.0), None)
             {
                 let _ = dialog.SetFolder(&item);
             }
+            windows::Win32::System::Com::CoTaskMemFree(Some(
+                folder_path.0 as *const core::ffi::c_void,
+            ));
         }
 
         let result = dialog.Show(Some(HWND::default()));
@@ -452,7 +455,7 @@ pub fn mime_for(path: &Path) -> String {
 /// negative-height convention.
 pub fn copy_image_to_clipboard(rgba: &[u8], width: u32, height: u32) -> Result<(), String> {
     use std::mem::size_of;
-    use windows::Win32::Foundation::HGLOBAL;
+    use windows::Win32::Foundation::HANDLE;
     use windows::Win32::System::DataExchange::{
         CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData,
     };
@@ -530,7 +533,7 @@ pub fn copy_image_to_clipboard(rgba: &[u8], width: u32, height: u32) -> Result<(
             return Err("Cannot open the clipboard".to_string());
         }
         let opened_ok = EmptyClipboard().is_ok()
-            && SetClipboardData(CF_DIB.0 as u32, Some(HGLOBAL(handle.0 as *mut _))).is_ok();
+            && SetClipboardData(CF_DIB.0 as u32, Some(HANDLE(handle.0))).is_ok();
         let _ = CloseClipboard();
         if !opened_ok {
             return Err("Cannot set the clipboard data".to_string());
