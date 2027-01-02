@@ -2,6 +2,26 @@
 
 All notable changes to Nazra are listed here, newest first.
 
+## 0.8.0
+
+- Lower memory use when opening a picture:
+  - A folder's previous/next pictures are only kept as small previews in RAM
+    until you actually step onto them; their full-size pixels are no longer
+    decoded and held in advance.
+  - The memory budget for full-size pictures in RAM was lowered, and a
+    duplicate in-memory copy kept only for the rotate buttons was removed.
+  - Memory freed by the decoder is now actively returned to the OS after
+    each picture is opened or discarded, instead of being kept resident.
+  - An optional, disabled-by-default software renderer can be selected with
+    `SLINT_BACKEND=winit-software`, for systems without a GPU driver where
+    GPU texture upload itself costs far more memory than the picture.
+- New formats: **AVIF** pictures can now be opened, and so can camera **RAW**
+  files (.cr2, .nef, .arw, .dng and other common RAW extensions), shown
+  through the full-size JPEG preview every modern camera embeds in them.
+  GIF and WebP, already supported, are unchanged.
+- A new, currently empty **Settings** entry in the top menu bar, as a
+  starting point for settings to come.
+
 ## 0.7.0
 
 - The top menu bar now works, with the freedesktop.org tools instead of

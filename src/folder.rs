@@ -9,7 +9,10 @@ use std::{
 /// File name extensions of the formats Nazra can open, in lower case.
 const IMAGE_EXTENSIONS: &[&str] = &[
     "png", "apng", "jpg", "jpeg", "jpe", "gif", "webp", "bmp", "tif", "tiff", "tga", "ico",
-    "qoi", "svg", "pnm", "pbm", "pgm", "ppm", "pam", "exr", "hdr",
+    "qoi", "svg", "pnm", "pbm", "pgm", "ppm", "pam", "exr", "hdr", "avif", "avifs",
+    // Camera RAW formats, decoded through `decode::raw` (src/raw.rs).
+    "raw", "arw", "cr2", "cr3", "crw", "nef", "nrw", "orf", "rw2", "pef", "raf", "srw", "dng",
+    "3fr", "erf", "mef", "mos", "mrw", "x3f", "kdc", "dcr",
 ];
 
 fn has_image_extension(path: &Path) -> bool {

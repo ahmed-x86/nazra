@@ -14,6 +14,8 @@ mod diskcache;
 mod folder;
 mod info;
 mod loader;
+mod raw;
+mod trim;
 mod webhooks;
 
 use folder::Folder;
@@ -93,9 +95,10 @@ struct View {
     webhooks: Option<Webhooks>,
     /// MIME type the `apps` list in the window was built for.
     mime: Option<String>,
-    /// The unrotated pixels of the picture on screen, and how many quarter
-    /// turns clockwise the user added with the rotate buttons.
-    pixels: Option<decode::Pixels>,
+    /// How many quarter turns clockwise the user added with the rotate
+    /// buttons. The pixels themselves are not cached here a second time: the
+    /// loader already keeps the one copy that matters, and rotating re-reads
+    /// it from there, fresh, each time.
     turns: u8,
 }
 
@@ -110,7 +113,6 @@ thread_local! {
             loader: None,
             webhooks: None,
             mime: None,
-            pixels: None,
             turns: 0,
         })
     };
@@ -139,7 +141,6 @@ fn open(window: &MainWindow, path: PathBuf) {
     let loader = VIEW.with_borrow_mut(|view| {
         view.current = Some(path.clone());
         view.shown = 0;
-        view.pixels = None;
         view.turns = 0;
         view.loader.clone()
     });
@@ -181,7 +182,6 @@ fn apply(window: &MainWindow, path: &Path, shot: Shot) {
             let turns = VIEW.with_borrow(|view| view.turns);
             let pixels = rotated(&pixels, turns);
             let (width, height) = (pixels.width() as f32, pixels.height() as f32);
-            VIEW.with_borrow_mut(|view| view.pixels = Some(pixels.clone()));
             (slint::Image::from_rgba8(pixels), width, height)
         }
         Payload::Svg(bytes) => match slint::Image::load_from_svg_data(&bytes) {
@@ -232,12 +232,16 @@ fn rotated(pixels: &decode::Pixels, turns: u8) -> decode::Pixels {
     out
 }
 
-/// Rotate the picture on screen; `direction` is 1 (clockwise) or -1.
+/// Rotate the picture on screen; `direction` is 1 (clockwise) or -1. Reads
+/// the unrotated pixels back from the loader's own cache rather than keeping
+/// a second copy in `View` just for this rare action.
 fn rotate(window: &MainWindow, direction: i32) {
-    let Some(source) = VIEW.with_borrow(|view| {
-        view.current.as_ref()?;
-        view.pixels.clone()
+    let Some((path, loader)) = VIEW.with_borrow(|view| {
+        Some((view.current.clone()?, view.loader.clone()?))
     }) else {
+        return;
+    };
+    let Some(source) = loader.cached_pixels(&path) else {
         return;
     };
     let turns = VIEW.with_borrow_mut(|view| {
@@ -337,7 +341,6 @@ fn clear(window: &MainWindow) {
     window.set_pan_y(0.0);
     VIEW.with_borrow_mut(|view| {
         view.mime = None;
-        view.pixels = None;
         view.turns = 0;
     });
     refresh_apps(window, true);

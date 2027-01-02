@@ -371,6 +371,14 @@ export component MainWindow inherits Window {
                         root.open-file-requested();
                     }
                 }
+                MenuItem {
+                    label: "Settings";
+                    clicked => {
+                        root.open-menu = "";
+                        root.openwith-open = false;
+                        root.dialog = "settings";
+                    }
+                }
             }
             Rectangle {
                 x: parent.width - 27px;
@@ -823,6 +831,54 @@ export component MainWindow inherits Window {
             }
             DialogButton {
                 label: "Cancel";
+                clicked => { root.dialog = ""; }
+            }
+        }
+    }
+
+    // Settings page. Empty for now: no settings have been decided on yet,
+    // this only gives the window and the close button a place to live.
+    if root.dialog == "settings": Rectangle {
+        background: #00000040;
+        TouchArea { clicked => { root.dialog = ""; } }
+    }
+    if root.dialog == "settings": Rectangle {
+        width: min(380px, root.width - 24px);
+        height: min(260px, root.height - 16px);
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        border-radius: 8px;
+        border-width: 1px;
+        border-color: #3a7fb8;
+        background: @linear-gradient(180deg, #ffffff 0%, #e4f1fc 100%);
+        clip: true;
+        TouchArea { }
+        Text {
+            x: 14px;
+            y: 12px;
+            text: "Settings";
+            color: #14508c;
+            font-size: 16px;
+            font-weight: 700;
+        }
+        Text {
+            x: 14px;
+            y: 44px;
+            width: parent.width - 28px;
+            text: "Nothing here yet.";
+            color: #6b8fb3;
+            font-size: 13px;
+            wrap: word-wrap;
+        }
+        Rectangle {
+            x: parent.width - 28px;
+            y: 6px;
+            width: 20px;
+            height: 20px;
+            border-radius: 10px;
+            background: settings-close-touch.has-hover ? #d9534f : transparent;
+            Text { text: "×"; color: settings-close-touch.has-hover ? white : #14508c; font-size: 16px; }
+            settings-close-touch := TouchArea {
                 clicked => { root.dialog = ""; }
             }
         }

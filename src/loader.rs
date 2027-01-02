@@ -1,16 +1,18 @@
 //! Background loading, the RAM cache and the preview cache.
 //!
 //! The picture on screen is always `current`. Its two neighbours (previous and
-//! next) are decoded in the background and kept in RAM, so stepping to them
-//! shows the picture at once. Opening a picture goes in stages:
+//! next) are only prepared as small previews in the background, so stepping to
+//! them shows something at once; their full-size pixels are decoded only once
+//! the user actually steps onto them. Opening a picture goes in stages:
 //!
 //! 1. a small preview from the RAM or disk cache, which decodes very quickly,
 //! 2. the full picture, which replaces the preview when it is ready.
 //!
 //! A preview of every large picture is written to the disk cache after its
 //! first full decode, so the next time it is opened it appears immediately.
-//! Neighbours are held in RAM as full pictures; when that would exceed the
-//! memory budget only their previews stay in RAM.
+//! Only the picture actually on screen keeps its full-size pixels in RAM; a
+//! neighbour holds at most its (much smaller) preview, which keeps the whole
+//! cache close to the memory budget instead of multiples of it.
 
 use std::{
     collections::{HashMap, HashSet, VecDeque},
@@ -29,8 +31,13 @@ use crate::{
     MainWindow,
 };
 
-/// Most memory used by decoded full-size pictures in the RAM cache.
-const RAM_BUDGET: usize = 384 * 1024 * 1024;
+/// Most memory used by decoded full-size pictures in the RAM cache. Only the
+/// picture actually on screen is guaranteed to fit within it (it is always
+/// kept); neighbours borrow from what is left over, and a neighbour that
+/// would not fit is kept only as its much smaller preview. This, plus the
+/// preview cap below, is what keeps total RSS near the target of ~60-70 MB
+/// instead of several times a single picture's decoded size.
+const RAM_BUDGET: usize = 48 * 1024 * 1024;
 
 type Stamp = (SystemTime, u64);
 
@@ -233,6 +240,8 @@ impl Loader {
         if state.wanted.as_deref() == Some(path) {
             state.wanted = None;
         }
+        drop(state);
+        crate::trim::release_free_memory();
     }
 
     /// Release everything that is held in RAM.
@@ -242,6 +251,8 @@ impl Loader {
         state.keep.clear();
         state.queue.clear();
         state.wanted = None;
+        drop(state);
+        crate::trim::release_free_memory();
     }
 
     fn work(&self) {
@@ -266,6 +277,14 @@ impl Loader {
             };
             self.process(&path);
             self.lock().running.remove(&path);
+            // Every decode here allocates tens of megabytes that are freed
+            // again a moment later (the source `DynamicImage`, a discarded
+            // full-size buffer that did not fit the budget, a neighbour's
+            // oversized preview source). glibc does not return that to the
+            // OS on its own, so ask for it explicitly once the job is done;
+            // this is what keeps RSS close to what is actually kept, rather
+            // than the high-water mark of the biggest picture ever opened.
+            crate::trim::release_free_memory();
         }
     }
 
@@ -275,6 +294,13 @@ impl Loader {
 
     fn is_wanted(&self, path: &Path) -> bool {
         self.lock().wanted.as_deref() == Some(path)
+    }
+
+    /// The best copy of `path` currently in RAM (full picture if we have it,
+    /// else its preview), for the rare case (the rotate buttons) that needs
+    /// the pixels again without the UI keeping its own long-lived copy.
+    pub fn cached_pixels(&self, path: &Path) -> Option<Pixels> {
+        self.lock().ram.get(path).and_then(|entry| entry.full.clone().or_else(|| entry.preview.clone()))
     }
 
     fn has_preview(&self, path: &Path) -> bool {
@@ -307,6 +333,25 @@ impl Loader {
 
         let stamp = stamp(path);
         let key = self.disk.as_ref().and_then(|_| DiskCache::key(path));
+        // A neighbour that is not the picture on screen never needs its
+        // full-size pixels decoded: a preview is enough until the user
+        // actually steps onto it, and skipping the full decode is what keeps
+        // a folder full of large pictures from ever holding more than one of
+        // them at full size in RAM at a time.
+        let wanted = self.is_wanted(path);
+        if !wanted {
+            if let (Some(disk), Some(key)) = (&self.disk, &key) {
+                if let Some(pixels) = disk.load(key) {
+                    // Report the real, oriented size (cheap: header only), not
+                    // the smaller preview buffer's own size, so the window's
+                    // layout and the info panel see the true resolution.
+                    let (width, height) = decode::header_dimensions(path)
+                        .unwrap_or_else(|_| (pixels.width(), pixels.height()));
+                    self.publish(path, stamp, width, height, Quality::Preview, pixels);
+                    return;
+                }
+            }
+        }
         let result = decode::decode(path, |width, height| {
             // While the full decode runs, hand over the cached preview.
             if self.has_preview(path) {
@@ -320,13 +365,22 @@ impl Loader {
         });
         match result {
             Ok(image) => {
-                let pixels = decode::to_pixels(&image);
-                self.publish(path, stamp, image.width(), image.height(), Quality::Full, pixels);
-                // Write the preview after the full picture is already shown.
+                let preview = decode::make_preview(&image);
+                if wanted {
+                    let pixels = decode::to_pixels(&image);
+                    self.publish(path, stamp, image.width(), image.height(), Quality::Full, pixels);
+                } else {
+                    // Not on screen after all (the folder listing ran after
+                    // decoding had already started): keep only the preview.
+                    let pixels = preview.as_ref().map_or_else(|| decode::to_pixels(&image), decode::to_pixels);
+                    let (width, height) = (image.width(), image.height());
+                    self.publish(path, stamp, width, height, Quality::Preview, pixels);
+                }
+                // Write the preview to the disk cache for next time.
                 if let (Some(disk), Some(key)) = (&self.disk, &key) {
                     if !disk.contains(key) {
-                        if let Some(preview) = decode::make_preview(&image) {
-                            disk.store(key, &preview);
+                        if let Some(preview) = &preview {
+                            disk.store(key, preview);
                         }
                     }
                 }
@@ -361,6 +415,9 @@ impl Loader {
             Quality::Full if store_full => {
                 entry.full = Some(pixels.clone());
                 entry.skipped = false;
+                // The full picture makes its own preview redundant; dropping
+                // it avoids paying for both copies of the picture on screen.
+                entry.preview = None;
             }
             Quality::Full => entry.skipped = true,
         }

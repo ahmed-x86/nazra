@@ -60,11 +60,22 @@ fn swaps_sides(orientation: Orientation) -> bool {
 /// pixels are decoded, so a cached preview can be shown in the meantime.
 ///
 /// The format is guessed from the file contents instead of the extension, so
-/// mislabelled files (for example a PNG saved as .jpg) still open.
+/// mislabelled files (for example a PNG saved as .jpg) still open. Camera RAW
+/// files are the one exception: their extension is checked first, since a
+/// RAW file's own container (usually TIFF-based) would otherwise be guessed
+/// as a plain, unsupported TIFF variant. See `raw::decode` for why they are
+/// handled separately, through their embedded preview JPEG.
 pub fn decode(
     path: &Path,
     on_size: impl FnOnce(u32, u32),
 ) -> Result<DynamicImage, BoxError> {
+    if crate::raw::is_raw(path) {
+        let image = crate::raw::decode(path)?;
+        // RAW preview JPEGs are already correctly oriented by the camera;
+        // there is no separate orientation step to apply here.
+        on_size(image.width(), image.height());
+        return Ok(image);
+    }
     let reader = ImageReader::new(BufReader::new(File::open(path)?)).with_guessed_format()?;
     let mut decoder = reader.into_decoder()?;
     let orientation = decoder.orientation().unwrap_or(Orientation::NoTransforms);
@@ -77,6 +88,24 @@ pub fn decode(
     let mut image = DynamicImage::from_decoder(decoder)?;
     image.apply_orientation(orientation);
     Ok(image)
+}
+
+/// The real, oriented pixel size of `path`, reading only its header. Used to
+/// label a cached preview correctly without paying for a full decode.
+pub fn header_dimensions(path: &Path) -> Result<(u32, u32), BoxError> {
+    if crate::raw::is_raw(path) {
+        // RAW files have no cheap header-only path here (the preview is
+        // found by scanning the file), so this falls back to a full decode;
+        // it is only ever used for a RAW file that is already a neighbour
+        // with a disk-cached preview, which is the uncommon case.
+        let image = crate::raw::decode(path)?;
+        return Ok((image.width(), image.height()));
+    }
+    let reader = ImageReader::new(BufReader::new(File::open(path)?)).with_guessed_format()?;
+    let mut decoder = reader.into_decoder()?;
+    let orientation = decoder.orientation().unwrap_or(Orientation::NoTransforms);
+    let (width, height) = decoder.dimensions();
+    Ok(if swaps_sides(orientation) { (height, width) } else { (width, height) })
 }
 
 /// Decode a plain file (a cached preview) without any orientation handling.

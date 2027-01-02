@@ -1,6 +1,6 @@
 [package]
 name = "nazra"
-version = "0.7.0"
+version = "0.8.0"
 edition = "2021"
 description = "Minimal image viewer for Linux, built with Rust and Slint"
 license = "MIT"
@@ -9,8 +9,22 @@ homepage = "https://github.com/ahmed-x86/nazra"
 authors = ["ahmed-x86 <ahmdansmr7@gmail.com>"]
 
 [dependencies]
-slint = "1.8"
-image = "0.25"   # تفعيل صيغ إضافية: bmp, gif, webp, tiff ...
+# "renderer-software" is only *enabled*, not the default: the OpenGL/femtovg
+# renderer is still used unless the user sets SLINT_BACKEND=winit-software at
+# runtime. femtovg keeps the picture as a GPU texture (cheap on real GPU
+# memory), but on a GPU-less or software-GL setup that texture upload can
+# itself cost far more system RAM than the picture's own pixels. The software
+# renderer avoids that path entirely, trading some drawing smoothness for a
+# flat, predictable memory cost with no GPU driver involved.
+slint = { version = "1.8", features = ["renderer-software"] }
+# "default-formats" already covers PNG/JPEG/GIF/WebP/BMP/TIFF/... and AVIF
+# *encoding*. "avif-native" adds AVIF *decoding* (opening .avif files) through
+# libdav1d. This is the one format here that needs a system library instead
+# of being pure Rust: install it before building, e.g. on Arch,
+#   sudo pacman -S dav1d
+# (Debian/Ubuntu: libdav1d-dev; Fedora: dav1d-devel). Without it, `cargo
+# build` fails at the dav1d-sys step with a pkg-config error naming "dav1d".
+image = { version = "0.25", features = ["avif-native"] }
 svix = "2.11"     # إرسال أحداث التطبيق كـ webhooks موقّعة
 serde_json = "1"
 tokio = { version = "1", features = ["rt", "net", "time"] }
