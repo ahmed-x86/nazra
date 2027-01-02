@@ -221,6 +221,7 @@ export component MainWindow inherits Window {
     callback print-requested;
     callback open-with-requested(string);
     callback email-requested;
+    callback copy-image-requested;
     callback exit-requested;
     callback fullscreen-requested(bool);
     callback open-file-requested;
@@ -361,6 +362,14 @@ export component MainWindow inherits Window {
                     clicked => {
                         root.open-menu = "";
                         root.email-requested();
+                    }
+                }
+                MenuItem {
+                    label: "Copy Image";
+                    enabled: root.has-picture;
+                    clicked => {
+                        root.open-menu = "";
+                        root.copy-image-requested();
                     }
                 }
                 MenuItem {

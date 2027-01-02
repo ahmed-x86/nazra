@@ -21,6 +21,10 @@ All notable changes to Nazra are listed here, newest first.
   GIF and WebP, already supported, are unchanged.
 - A new, currently empty **Settings** entry in the top menu bar, as a
   starting point for settings to come.
+- Windows support (file associations in **File > Open With**, native file
+  picker, printing, e-mail, Recycle Bin, and clipboard), alongside Linux.
+- Copy the current picture to the clipboard via **File > Copy Image**
+  (`wl-copy` or `xclip` on Linux, native clipboard on Windows).
 
 ## 0.7.0
 

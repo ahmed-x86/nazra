@@ -61,7 +61,7 @@
   <releases>
     <release version="0.8.0" date="2027-01-01">
       <description>
-        <p>Opening a picture now uses much less memory: neighbouring pictures in a folder are only kept as small previews until you actually step onto them, and memory freed after decoding is returned to the system instead of staying held. AVIF pictures and camera RAW files (.cr2, .nef, .arw, .dng and others) can now be opened. A new, currently empty Settings entry was added to the top menu bar.</p>
+        <p>Opening a picture now uses much less memory: neighbouring pictures in a folder are only kept as small previews until you actually step onto them, and memory freed after decoding is returned to the system instead of staying held. AVIF pictures and camera RAW files (.cr2, .nef, .arw, .dng and others) can now be opened. A new, currently empty Settings entry was added to the top menu bar. Added Windows support and copying the current picture to the clipboard (File &gt; Copy Image).</p>
       </description>
     </release>
     <release version="0.7.0" date="2026-12-31">

@@ -580,6 +580,39 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         });
     }
+    {
+        let weak = window.as_weak();
+        window.on_copy_image_requested(move || {
+            if let Some(window) = weak.upgrade() {
+                // Reads the picture's current, already-rotated pixels the
+                // same way rotate() does: from the loader's own cache, with
+                // today's turn count applied, rather than keeping a second
+                // copy in View just for this.
+                let Some((path, loader)) = VIEW.with_borrow(|view| {
+                    Some((view.current.clone()?, view.loader.clone()?))
+                }) else {
+                    return;
+                };
+                let Some(source) = loader.cached_pixels(&path) else {
+                    notice(&window, "No picture to copy yet");
+                    return;
+                };
+                let turns = VIEW.with_borrow(|view| view.turns);
+                let pixels = rotated(&source, turns);
+                match desktop::copy_image_to_clipboard(
+                    pixels.as_bytes(),
+                    pixels.width(),
+                    pixels.height(),
+                ) {
+                    Ok(()) => notice(&window, "Copied the picture"),
+                    Err(error) => {
+                        eprintln!("Failed to copy the picture: {error}");
+                        notice(&window, &format!("Cannot copy: {error}"));
+                    }
+                }
+            }
+        });
+    }
     window.on_exit_requested(|| {
         let _ = slint::quit_event_loop();
     });

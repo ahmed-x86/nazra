@@ -17,20 +17,40 @@ authors = ["ahmed-x86 <ahmdansmr7@gmail.com>"]
 # renderer avoids that path entirely, trading some drawing smoothness for a
 # flat, predictable memory cost with no GPU driver involved.
 slint = { version = "1.8", features = ["renderer-software"] }
-# "default-formats" already covers PNG/JPEG/GIF/WebP/BMP/TIFF/... and AVIF
-# *encoding*. "avif-native" adds AVIF *decoding* (opening .avif files) through
-# libdav1d. This is the one format here that needs a system library instead
-# of being pure Rust: install it before building, e.g. on Arch,
-#   sudo pacman -S dav1d
-# (Debian/Ubuntu: libdav1d-dev; Fedora: dav1d-devel). Without it, `cargo
-# build` fails at the dav1d-sys step with a pkg-config error naming "dav1d".
-image = { version = "0.25", features = ["avif-native"] }
 svix = "2.11"     # إرسال أحداث التطبيق كـ webhooks موقّعة
 serde_json = "1"
 tokio = { version = "1", features = ["rt", "net", "time"] }
 jiff = "1"         # local time of the "modified" date
 kamadak-exif = "0.6"  # camera data in the image information panel
-trash = "5"        # move the current picture to the freedesktop.org trash
+trash = "5"        # move the current picture to the Recycle Bin / trash (both OSes)
+
+# "default-formats" already covers PNG/JPEG/GIF/WebP/BMP/TIFF/... and AVIF
+# *encoding* on every target. "avif-native" adds AVIF *decoding* (opening
+# .avif files) through libdav1d, but needs that C library already present at
+# build time: on Linux, a package (e.g. Arch's `dav1d`, Debian's
+# `libdav1d-dev`); on Windows, it would mean vcpkg plus Chocolatey's
+# pkg-config just to build Nazra, which is exactly the kind of system
+# dependency this project otherwise avoids. So it is Linux-only here; a
+# Windows build opens every other format, just not .avif.
+[target.'cfg(not(target_os = "windows"))'.dependencies]
+image = { version = "0.25", features = ["avif-native"] }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+image = "0.25"
+# Open With (Registry), the clipboard, the system file picker, and printing.
+windows = { version = "0.58", features = [
+    "Win32_Foundation",
+    "Win32_System_Com",
+    "Win32_System_DataExchange",
+    "Win32_System_Memory",
+    "Win32_System_Ole",
+    "Win32_System_Registry",
+    "Win32_UI_Shell",
+    "Win32_UI_Shell_Common",
+    "Win32_UI_WindowsAndMessaging",
+    "Win32_Graphics_Gdi",
+    "Win32_Storage_FileSystem",
+] }
 
 [build-dependencies]
 slint-build = "1.8"

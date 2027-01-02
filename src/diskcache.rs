@@ -1,12 +1,11 @@
-//! Preview cache on disk: `$XDG_CACHE_HOME/nazra/previews` (or
-//! `~/.cache/nazra/previews`). A preview is a downscaled copy of a large
-//! picture that decodes much faster than the original. It is keyed by the
-//! file's path, modification time and size, so an edited file never shows an
-//! outdated preview.
+//! Preview cache on disk: `$XDG_CACHE_HOME/nazra/previews` on Linux (or
+//! `~/.cache/nazra/previews`), `%LOCALAPPDATA%\nazra\previews` on Windows. A
+//! preview is a downscaled copy of a large picture that decodes much faster
+//! than the original. It is keyed by the file's path, modification time and
+//! size, so an edited file never shows an outdated preview.
 
 use std::{
     env, fs,
-    os::unix::ffi::OsStrExt,
     path::{Path, PathBuf},
     time::{SystemTime, UNIX_EPOCH},
 };
@@ -24,12 +23,26 @@ pub struct DiskCache {
     dir: PathBuf,
 }
 
+/// The base cache directory: `$XDG_CACHE_HOME` (or `~/.cache`) on Linux,
+/// `%LOCALAPPDATA%` on Windows.
+#[cfg(target_os = "windows")]
+fn cache_base() -> Option<PathBuf> {
+    env::var_os("LOCALAPPDATA")
+        .map(PathBuf::from)
+        .filter(|dir| dir.is_absolute())
+}
+
+#[cfg(not(target_os = "windows"))]
+fn cache_base() -> Option<PathBuf> {
+    env::var_os("XDG_CACHE_HOME")
+        .map(PathBuf::from)
+        .filter(|dir| dir.is_absolute())
+        .or_else(|| env::var_os("HOME").map(|home| PathBuf::from(home).join(".cache")))
+}
+
 impl DiskCache {
     pub fn open() -> Option<Self> {
-        let base = env::var_os("XDG_CACHE_HOME")
-            .map(PathBuf::from)
-            .filter(|dir| dir.is_absolute())
-            .or_else(|| env::var_os("HOME").map(|home| PathBuf::from(home).join(".cache")))?;
+        let base = cache_base()?;
         let dir = base.join("nazra").join("previews");
         fs::create_dir_all(&dir).ok()?;
         Some(Self { dir })
@@ -39,11 +52,16 @@ impl DiskCache {
     pub fn key(path: &Path) -> Option<String> {
         let meta = fs::metadata(path).ok()?;
         let modified = meta.modified().ok()?.duration_since(UNIX_EPOCH).ok()?;
-        // FNV-1a: stable across Rust versions, unlike `DefaultHasher`.
+        // FNV-1a: stable across Rust versions, unlike `DefaultHasher`. The
+        // path is hashed through its lossy UTF-8 form: cross-platform (no
+        // `OsStrExt`, which is Unix-only), and a lossy round-trip here only
+        // risks a rebuilt preview for a path with unusual bytes, never a
+        // wrong one.
+        let path_text = path.to_string_lossy();
         let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
         let parts: [&[u8]; 5] = [
             &FORMAT_VERSION.to_le_bytes(),
-            path.as_os_str().as_bytes(),
+            path_text.as_bytes(),
             &modified.as_secs().to_le_bytes(),
             &modified.subsec_nanos().to_le_bytes(),
             &meta.len().to_le_bytes(),
