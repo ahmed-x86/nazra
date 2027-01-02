@@ -49,7 +49,9 @@ fn read_string_value(key: HKEY, name: Option<&str>) -> Option<String> {
     let mut kind = REG_SZ;
     let mut size: u32 = 0;
     unsafe {
-        RegQueryValueExW(key, name_ptr, None, Some(&mut kind), None, Some(&mut size)).ok()?;
+        RegQueryValueExW(key, name_ptr, None, Some(&mut kind), None, Some(&mut size))
+            .ok()
+            .ok()?;
     }
     if size == 0 {
         return None;
@@ -64,6 +66,7 @@ fn read_string_value(key: HKEY, name: Option<&str>) -> Option<String> {
             Some(buf.as_mut_ptr()),
             Some(&mut size),
         )
+        .ok()
         .ok()?;
     }
     let (_, wide, _) = unsafe { buf.align_to::<u16>() };
@@ -212,7 +215,7 @@ pub fn launch(app: &App, path: &Path) -> Result<(), String> {
     // so route through a temporary class-specific lookup first.
     unsafe {
         let result = ShellExecuteW(
-            Some(HWND::default()),
+            HWND::default(),
             verb,
             PCWSTR::from_raw(file_wide.as_ptr()),
             PCWSTR::null(),
@@ -258,7 +261,7 @@ pub fn print(path: &Path) -> Result<(), String> {
     let file_wide = to_wide(&path_text);
     unsafe {
         let result = ShellExecuteW(
-            Some(HWND::default()),
+            HWND::default(),
             verb,
             PCWSTR::from_raw(file_wide.as_ptr()),
             PCWSTR::null(),
@@ -324,9 +327,9 @@ pub fn pick_image() -> Result<Option<PathBuf>, String> {
             ));
         }
 
-        let result = dialog.Show(Some(HWND::default()));
-        let picked = if result.is_ok() {
-            match dialog.GetResult() {
+        let result = dialog.Show(HWND::default());
+        let picked = match result {
+            Ok(()) => match dialog.GetResult() {
                 Ok(item) => match item.GetDisplayName(SIGDN_FILESYSPATH) {
                     Ok(name_ptr) => {
                         let text = name_ptr.to_string().unwrap_or_default();
@@ -338,18 +341,19 @@ pub fn pick_image() -> Result<Option<PathBuf>, String> {
                     Err(_) => None,
                 },
                 Err(_) => None,
-            }
-        } else {
-            // HRESULT_FROM_WIN32(ERROR_CANCELLED) is how a user cancel comes
-            // back; any other failure is reported as an error.
-            const ERROR_CANCELLED_HRESULT: i32 = -2147023673; // 0x800704C7
-            if result.0 == ERROR_CANCELLED_HRESULT {
-                None
-            } else if init.is_ok() {
-                CoUninitialize();
-                return Err(format!("File picker failed: {result:?}"));
-            } else {
-                None
+            },
+            Err(error) => {
+                // HRESULT_FROM_WIN32(ERROR_CANCELLED) is how a user cancel comes
+                // back; any other failure is reported as an error.
+                const ERROR_CANCELLED_HRESULT: i32 = -2147023673; // 0x800704C7
+                if error.code().0 == ERROR_CANCELLED_HRESULT {
+                    None
+                } else {
+                    if init.is_ok() {
+                        CoUninitialize();
+                    }
+                    return Err(format!("File picker failed: {error}"));
+                }
             }
         };
 
@@ -375,7 +379,7 @@ pub fn email(path: &Path) -> Result<(), String> {
     let url_wide = to_wide(&url);
     unsafe {
         let result = ShellExecuteW(
-            Some(HWND::default()),
+            HWND::default(),
             w!("open"),
             PCWSTR::from_raw(url_wide.as_ptr()),
             PCWSTR::null(),
@@ -529,11 +533,11 @@ pub fn copy_image_to_clipboard(rgba: &[u8], width: u32, height: u32) -> Result<(
 
         let _ = GlobalUnlock(handle);
 
-        if OpenClipboard(Some(HWND::default())).is_err() {
+        if OpenClipboard(HWND::default()).is_err() {
             return Err("Cannot open the clipboard".to_string());
         }
         let opened_ok = EmptyClipboard().is_ok()
-            && SetClipboardData(CF_DIB.0 as u32, Some(HANDLE(handle.0))).is_ok();
+            && SetClipboardData(CF_DIB.0 as u32, HANDLE(handle.0)).is_ok();
         let _ = CloseClipboard();
         if !opened_ok {
             return Err("Cannot set the clipboard data".to_string());
